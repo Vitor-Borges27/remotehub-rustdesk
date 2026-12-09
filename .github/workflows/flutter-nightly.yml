@@ -8,6 +8,7 @@ on:
 
 jobs:
   run-flutter-nightly-build:
+    if: github.repository == 'rustdesk/rustdesk' # RemoteHub: não roda no fork (o build do RemoteHub é remotehub-build.yml)
     uses: ./.github/workflows/flutter-build.yml
     secrets: inherit
     with:

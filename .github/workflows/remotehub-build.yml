@@ -1,0 +1,200 @@
+# RemoteHub: compilação do build próprio (só Windows x64), à mão.
+#
+# Baseado no job `build-for-windows-flutter` de flutter-build.yml (RustDesk 1.5.3), com as mesmas
+# versões de Flutter, Rust, LLVM e vcpkg. Diferenças:
+#   - só `workflow_dispatch` (nada de push, tag nem agenda);
+#   - só x86_64-pc-windows-msvc;
+#   - sem assinatura, sem release, sem segredo nenhum (a assinatura do código é feita no PC do dono);
+#   - sem RustDeskTempTopMostWindow (o modo privacidade é bloqueado neste build), sem usbmmidd e sem
+#     o driver de impressora (menos binário de terceiro);
+#   - roda os testes do módulo `remotehub` (vetor do protocolo) e os da strategy;
+#   - saída: zip da pasta compilada (rustdesk.exe e DLLs), SHA256SUMS e BUILD.txt.
+#
+# Ver REMOTEHUB.md.
+
+name: RemoteHub - build Windows x64
+
+on:
+  workflow_dispatch:
+    inputs:
+      numero:
+        description: "Número do build (1.5.3-remotehub.N)"
+        required: true
+        type: string
+      testes_completos:
+        description: "Rodar também todos os testes da biblioteca (como o CI do upstream)"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.75" # mesmo do upstream (SCITER_RUST_VERSION no flutter-build.yml)
+  LLVM_VERSION: "15.0.6"
+  FLUTTER_VERSION: "3.24.5"
+  VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  VERSION: "1.5.3"
+
+jobs:
+  generate-bridge:
+    uses: ./.github/workflows/bridge.yml
+
+  windows-x64:
+    name: windows-x64
+    needs: [generate-bridge]
+    runs-on: windows-2022
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      VCPKG_TRIPLET: x64-windows-static
+    steps:
+      - name: Conferir o número do build
+        shell: bash
+        env:
+          NUMERO: ${{ inputs.numero }}
+        run: |
+          if ! [[ "$NUMERO" =~ ^[0-9]{1,4}$ ]]; then
+            echo "numero inválido: use só dígitos (ex.: 1)"; exit 1
+          fi
+          echo "VERSAO_BUILD=${VERSION}-remotehub.${NUMERO}" >> "$GITHUB_ENV"
+
+      - name: Export GitHub Actions cache environment variables
+        uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+        with:
+          version: ${{ env.LLVM_VERSION }}
+
+      - name: Install flutter
+        uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          architecture: x64
+
+      # https://github.com/flutter/flutter/issues/155685 (igual ao upstream)
+      - name: Replace engine with rustdesk custom flutter engine
+        run: |
+          flutter doctor -v
+          flutter precache --windows
+          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
+          mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+
+      - name: Patch flutter
+        shell: bash
+        run: |
+          cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff $(dirname $(dirname $(which flutter)))
+          cd $(dirname $(dirname $(which flutter)))
+          if [[ "3.24.5" == ${{ env.FLUTTER_VERSION }} ]]; then
+            git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
+          fi
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: ${{ env.TARGET }}
+          components: "rustfmt"
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: remotehub-windows-2022
+
+      - name: Setup vcpkg with Github Actions binary cache
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: false
+
+      - name: Install vcpkg dependencies
+        env:
+          VCPKG_DEFAULT_HOST_TRIPLET: ${{ env.VCPKG_TRIPLET }}
+        shell: bash
+        run: |
+          if ! $VCPKG_ROOT/vcpkg \
+            install \
+            --triplet ${{ env.VCPKG_TRIPLET }} \
+            --x-install-root="$VCPKG_ROOT/installed"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
+              echo "$_1:"
+              echo "======"
+              cat "$_1"
+              echo "======"
+              echo ""
+            done
+            exit 1
+          fi
+
+      - name: Build rustdesk
+        run: |
+          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
+          mv ./flutter/build/windows/x64/runner/Release ./rustdesk
+
+      - name: Testes do RemoteHub (vetor do protocolo e strategy)
+        shell: bash
+        run: |
+          # As mesmas features do build, para o teste ver o código que vai para a máquina.
+          FEATURES=$(python3 ./build.py --portable --flutter --skip-portable-pack --hwcodec --vram --print-features)
+          cargo test --locked --release --lib --features "$FEATURES" -- remotehub:: strategy_tests
+
+      - name: Testes completos da biblioteca
+        if: ${{ inputs.testes_completos }}
+        shell: bash
+        run: |
+          FEATURES=$(python3 ./build.py --portable --flutter --skip-portable-pack --hwcodec --vram --print-features)
+          cargo test --locked --release --lib --features "$FEATURES"
+
+      - name: Empacotar (zip + SHA256SUMS + BUILD.txt)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f rustdesk/rustdesk.exe
+          mkdir -p saida
+          NOME="rustdesk-${VERSAO_BUILD}-windows-x86_64"
+          {
+            echo "build:    ${VERSAO_BUILD}"
+            echo "origem:   RustDesk ${VERSION} (AGPL-3.0) com as mudanças do RemoteHub (REMOTEHUB.md)"
+            echo "repo:     ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+            echo "commit:   $(git rev-parse HEAD)"
+            echo "hbb_common: $(git -C libs/hbb_common rev-parse HEAD)"
+            echo "execucao: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "data:     $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "rust:     $(rustc --version)"
+            echo "flutter:  ${FLUTTER_VERSION}"
+            echo "assinado: nao (assinar o rustdesk.exe e as DLLs no PC do dono antes de distribuir)"
+          } > saida/BUILD.txt
+          cp saida/BUILD.txt rustdesk/BUILD-REMOTEHUB.txt
+          (cd rustdesk && 7z a -tzip "../saida/${NOME}.zip" . > /dev/null)
+          (cd rustdesk && sha256sum rustdesk.exe *.dll) > saida/conteudo.sha256
+          (cd saida && sha256sum "${NOME}.zip" BUILD.txt conteudo.sha256 > SHA256SUMS)
+          cat saida/SHA256SUMS
+          cat saida/conteudo.sha256
+
+      - name: Upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rustdesk-${{ env.VERSAO_BUILD }}-windows-x86_64
+          path: saida/
+          if-no-files-found: error
+          retention-days: 30

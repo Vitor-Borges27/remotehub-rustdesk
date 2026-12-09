@@ -99,6 +99,9 @@ pub fn update_controlling_session_count(count: usize) {
 
 #[allow(dead_code)]
 pub fn start_auto_update() {
+    if crate::remotehub::SEM_ATUALIZACAO {
+        return; // RemoteHub: sem atualização automática (versão fixada pelo agente)
+    }
     let _sender = TX_MSG.lock().unwrap();
 }
 

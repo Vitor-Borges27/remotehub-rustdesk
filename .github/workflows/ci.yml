@@ -66,6 +66,7 @@ jobs:
   #       args: --locked
 
   build:
+    if: github.repository == 'rustdesk/rustdesk' # RemoteHub: não roda no fork (o build do RemoteHub é remotehub-build.yml)
     name: ${{ matrix.job.target }} (${{ matrix.job.os }})
     runs-on: ${{ matrix.job.os }}
     strategy:

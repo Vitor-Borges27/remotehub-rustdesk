@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   update:
+    if: github.repository == 'rustdesk/rustdesk' # RemoteHub: não roda no fork (o build do RemoteHub é remotehub-build.yml)
     runs-on: ubuntu-latest
     permissions:
       contents: write

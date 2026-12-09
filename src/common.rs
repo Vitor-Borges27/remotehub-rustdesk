@@ -1177,6 +1177,9 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    if crate::remotehub::SEM_ATUALIZACAO {
+        return Ok(()); // RemoteHub: sem consulta de versão à RustDesk (versão fixada pelo agente)
+    }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
@@ -1491,6 +1494,8 @@ async fn tcp_proxy_request(
         tcp_addr
     );
 
+    // RemoteHub: assina o aviso da máquina (heartbeat/sysinfo/auditoria) também pela reserva do hbbs
+    let headers = crate::remotehub::com_cabecalhos_proxy(method, url, body, headers);
     let overall_timeout = CONNECT_TIMEOUT + READ_TIMEOUT;
     timeout(overall_timeout, async {
         let mut conn = socket_client::connect_tcp(&*tcp_addr, CONNECT_TIMEOUT).await?;
@@ -1772,6 +1777,10 @@ async fn post_request_(
         }
     }
     req = req.header("Content-Type", "application/json");
+    // RemoteHub: assina o aviso da máquina (hora e nonce novos a cada tentativa, inclusive na repetição)
+    for (k, v) in crate::remotehub::cabecalhos_aviso("POST", url, body.as_bytes()) {
+        req = req.header(k, v);
+    }
     let to = std::time::Duration::from_secs(12);
     if tls_type.is_some() && danger_accept_invalid_cert.is_some() {
         // This branch is used to reduce a `clone()` when both `tls_type` and
@@ -2507,6 +2516,8 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
+    // RemoteHub: servidor padrão + travas; reaplicadas ao sair (depois de um eventual custom.txt)
+    let _remotehub = crate::remotehub::init();
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());

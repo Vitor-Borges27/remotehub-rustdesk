@@ -322,6 +322,11 @@ const BLOCKED_CONFIG_OPTIONS: &[&str] = &[
     keys::OPTION_WINDOWS_SERVICE_VIDEO_SAVE_DIRECTORY,
     "stop-service",
     "reg_recovery",
+    // RemoteHub: o servidor nunca esconde o aviso de conexão, nunca liga o modo privacidade e
+    // nunca liga a atualização automática (também travados em src/remotehub.rs).
+    "allow-hide-cm",
+    "enable-privacy-mode",
+    "allow-auto-update",
 ];
 
 fn filter_config_options(options: &mut HashMap<String, String>) {
@@ -554,6 +559,10 @@ mod strategy_tests {
                 "windows-service-video-save-directory",
                 "stop-service",
                 "reg_recovery",
+                // RemoteHub
+                "allow-hide-cm",
+                "enable-privacy-mode",
+                "allow-auto-update",
             ]
             .into_iter()
             .map(|key| (key.to_owned(), value.to_owned()))
@@ -586,14 +595,14 @@ mod strategy_tests {
             "enable-remote-restart",
             "enable-record-session",
             "enable-block-input",
-            "enable-privacy-mode",
+            // RemoteHub: "enable-privacy-mode" passou a ser recusada (ver BLOCKED_CONFIG_OPTIONS)
             "enable-camera",
             "allow-remote-config-modification",
             "approve-mode",
             "verification-method",
             "temporary-password-length",
             "allow-numeric-one-time-password",
-            "allow-hide-cm",
+            // RemoteHub: "allow-hide-cm" passou a ser recusada (ver BLOCKED_CONFIG_OPTIONS)
             "enable-lan-discovery",
             "direct-server",
             "direct-access-port",

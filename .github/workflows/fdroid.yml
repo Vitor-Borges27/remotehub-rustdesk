@@ -14,6 +14,7 @@ jobs:
   # Finds latest release and transforms F-Droid version code from version as follows:
   # X.Y.Z-A => X * 1e6 + Y * 1e4 + Z * 1e2 + A
   update-fdroid-version-file:
+    if: github.repository == 'rustdesk/rustdesk' # RemoteHub: não roda no fork (o build do RemoteHub é remotehub-build.yml)
     name: Publish RustDesk version file for F-Droid updater
     runs-on: ubuntu-latest
     steps:

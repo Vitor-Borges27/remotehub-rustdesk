@@ -2096,7 +2096,9 @@ impl Connection {
         pi.username = username;
         pi.sas_enabled = sas_enabled;
         pi.features = Some(Features {
-            privacy_mode: privacy_mode::is_privacy_mode_supported(),
+            // RemoteHub: não oferece o modo privacidade ao técnico (bloqueado neste build)
+            privacy_mode: privacy_mode::is_privacy_mode_supported()
+                && !crate::remotehub::PRIVACIDADE_BLOQUEADA,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             terminal,
             ..Default::default()
@@ -5166,7 +5168,8 @@ impl Connection {
     }
 
     async fn turn_on_privacy(&mut self, impl_key: String) {
-        if !self.is_authed_remote_conn() || !self.privacy_mode {
+        // RemoteHub: modo privacidade bloqueado (a pessoa na máquina sempre vê a própria tela)
+        if !self.is_authed_remote_conn() || !self.privacy_mode || crate::remotehub::PRIVACIDADE_BLOQUEADA {
             let msg_out = crate::common::make_privacy_mode_msg(
                 back_notification::PrivacyModeState::PrvOnFailedDenied,
                 impl_key,
