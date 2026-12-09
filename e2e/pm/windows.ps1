@@ -4,9 +4,9 @@ $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $lines = [IO.File]::ReadAllLines($Secret)
 $hostIp, $hostPort = $lines[0].Split(':'); $hostPw = $lines[1]
-# An alias keeps the address out of the session window's title in screenshots.
-Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n$hostIp pm17508-host"
-$hostAddr = "pm17508-host:$hostPort"
+# A domain alias (RustDesk needs a letter TLD) keeps the address out of the session window's title in screenshots.
+Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n$hostIp pm17508-host.test"
+$hostAddr = "pm17508-host.test:$hostPort"
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @"
