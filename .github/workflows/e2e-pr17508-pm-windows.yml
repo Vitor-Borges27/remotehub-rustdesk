@@ -1,0 +1,78 @@
+# Throwaway: PR #17508 password manager e2e on a Windows controller. The host runs elsewhere.
+name: PR 17508 password managers on Windows
+
+on:
+  push:
+    branches: [e2e/pr17508-password-managers]
+    paths: [e2e/pm/RUN-windows]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  BUILD_RUN: "48337356475"
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: e2e/pm
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rustdesk-windows-x86_64
+          path: ${{ runner.temp }}/pm/rustdesk
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Download the password managers
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/pm"
+          curl -sSfL -o kpxc.zip https://github.com/keepassxreboot/keepassxc/releases/download/2.8.0/KeePassXC-2.8.0-x64.zip
+          echo "48ff4f088e9ce70e241da1270e5081528dba77c38b17dae4aa6690ffc50fc828  kpxc.zip" | sha256sum -c -
+          curl -sSfL -o kp2.zip "https://sourceforge.net/projects/keepass/files/KeePass%202.x/2.62/KeePass-2.62.zip/download"
+          echo "49b008e4ca9e9db9cb22e1173ec0f7676235b5309d7b47213cf81010cd1bbeed  kp2.zip" | sha256sum -c -
+          7z x -y -okpxc kpxc.zip >/dev/null
+          7z x -y -okp2 kp2.zip >/dev/null
+
+      - name: Key for the host secret
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/k" pub
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/k/key.pem" 2>/dev/null
+          openssl pkey -in "$RUNNER_TEMP/k/key.pem" -pubout -out pub/pub.pem
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pubkey
+          path: pub/pub.pem
+
+      - name: Wait for the host secret
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f="e2e/pm/secret-$GITHUB_RUN_ID.b64"
+          for i in $(seq 120); do
+            gh api "repos/$GITHUB_REPOSITORY/contents/$f?ref=$GITHUB_REF_NAME" -H "Accept: application/vnd.github.raw" > s.b64 2>/dev/null && break
+            sleep 10
+          done
+          base64 -d s.b64 | openssl pkeyutl -decrypt -inkey "$RUNNER_TEMP/k/key.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 > "$RUNNER_TEMP/k/secret"
+          echo "::add-mask::$(sed -n 1p "$RUNNER_TEMP/k/secret")"
+          echo "::add-mask::$(sed -n 1p "$RUNNER_TEMP/k/secret" | cut -d: -f1)"
+          echo "::add-mask::$(sed -n 2p "$RUNNER_TEMP/k/secret")"
+
+      - name: Run the password manager rounds
+        run: powershell -STA -ExecutionPolicy Bypass -File e2e/pm/windows.ps1 -Secret "$env:RUNNER_TEMP\k\secret" -Root "$env:RUNNER_TEMP\pm" -Out "$env:RUNNER_TEMP\pm\out"
+
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-results
+          path: ${{ runner.temp }}/pm/out
