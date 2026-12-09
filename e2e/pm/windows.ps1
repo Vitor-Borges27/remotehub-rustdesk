@@ -40,7 +40,7 @@ function WriteLf($path, $text) { [IO.File]::WriteAllText($path, $text.Replace("`
 
 # One round: copy with the manager, watch the controller's clipboard until the manager clears it, then copy text.
 function Round($label, $proc, $entryPw, $select) {
-  Log "== $label: copy"
+  Log "== ${label}: copy"
   $h = Front $proc
   if ($select) { & $select $h }
   [Windows.Forms.SendKeys]::SendWait('^c')

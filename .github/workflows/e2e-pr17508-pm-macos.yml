@@ -1,0 +1,77 @@
+# Throwaway: PR #17508 password manager e2e on a macOS controller. The host runs elsewhere.
+name: PR 17508 password managers on macOS
+
+on:
+  push:
+    branches: [e2e/pr17508-password-managers]
+    paths: [e2e/pm/RUN-macos]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  BUILD_RUN: "48337356475"
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: e2e/pm
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rustdesk-macos-aarch64
+          path: ${{ runner.temp }}/pm
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack RustDesk and KeePassXC
+        run: |
+          cd "$RUNNER_TEMP/pm"
+          ditto -x -k RustDesk.app.zip .
+          curl -sSfL -o kpxc.dmg https://github.com/keepassxreboot/keepassxc/releases/download/2.8.0/KeePassXC-2.8.0-1-arm64.dmg
+          echo "85f0e75e258ef513f0fc7f5bf470cad0943b7d7e8191b2171f9898ad32e62b9c  kpxc.dmg" | shasum -a 256 -c -
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/kx" kpxc.dmg >/dev/null
+          ditto "$RUNNER_TEMP/kx/KeePassXC.app" KeePassXC.app
+          hdiutil detach "$RUNNER_TEMP/kx" >/dev/null
+          xattr -cr RustDesk.app KeePassXC.app
+          sw_vers
+
+      - name: Key for the host secret
+        run: |
+          mkdir -p "$RUNNER_TEMP/k" pub
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/k/key.pem" 2>/dev/null
+          openssl pkey -in "$RUNNER_TEMP/k/key.pem" -pubout -out pub/pub.pem
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pubkey
+          path: pub/pub.pem
+
+      - name: Wait for the host secret
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f="e2e/pm/secret-$GITHUB_RUN_ID.b64"
+          for i in $(seq 120); do
+            gh api "repos/$GITHUB_REPOSITORY/contents/$f?ref=$GITHUB_REF_NAME" -H "Accept: application/vnd.github.raw" > s.b64 2>/dev/null && break
+            sleep 10
+          done
+          base64 -d -i s.b64 | openssl pkeyutl -decrypt -inkey "$RUNNER_TEMP/k/key.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 > "$RUNNER_TEMP/k/secret"
+          echo "::add-mask::$(sed -n 1p "$RUNNER_TEMP/k/secret")"
+          echo "::add-mask::$(sed -n 1p "$RUNNER_TEMP/k/secret" | cut -d: -f1)"
+          echo "::add-mask::$(sed -n 2p "$RUNNER_TEMP/k/secret")"
+
+      - name: Run the password manager rounds
+        run: bash e2e/pm/macos.sh "$RUNNER_TEMP/k/secret" "$RUNNER_TEMP/pm" "$RUNNER_TEMP/pm/out"
+
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: macos-results
+          path: ${{ runner.temp }}/pm/out
