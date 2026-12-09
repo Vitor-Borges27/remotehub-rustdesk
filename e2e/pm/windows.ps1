@@ -12,6 +12,8 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient,
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public static class W {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern int CountClipboardFormats();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
@@ -131,24 +133,13 @@ Start-Sleep -Seconds 12
 Shot 'keepass2'
 $select = {
   param($h)
-  $root = [Windows.Automation.AutomationElement]::FromHandle($h)
-  $ct = [Windows.Automation.AutomationElement]::ControlTypeProperty
-  $items = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition($ct, [Windows.Automation.ControlType]::ListItem))))
-  Log "   list items: $(($items | ForEach-Object { $_.Current.Name }) -join ', ')"
-  $item = $items | Where-Object { $_.Current.Name -like '*e2e*' } | Select-Object -First 1
-  if ($item) {
-    $r = $item.Current.BoundingRectangle
-    Click ($r.X + 20) ($r.Y + $r.Height / 2)
-  } else {
-    # Fall back to the first row of the entry list, below its header.
-    $lists = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition($ct, [Windows.Automation.ControlType]::List))))
-    $list = $lists | Sort-Object { $_.Current.BoundingRectangle.X } -Descending | Select-Object -First 1
-    $r = $list.Current.BoundingRectangle
-    Log "   clicking the first row of the list at $($r.X),$($r.Y)"
-    Click ($r.X + 40) ($r.Y + 35)
-  }
+  # The entry's row sits at a fixed offset in KeePass's default window layout.
+  $rc = New-Object W+RECT
+  [W]::GetWindowRect($h, [ref]$rc) | Out-Null
+  Log "   KeePass window at $($rc.Left),$($rc.Top) to $($rc.Right),$($rc.Bottom)"
+  Click ($rc.Left + 213) ($rc.Top + 114)
   Start-Sleep -Milliseconds 500
-  Log "   status: $((@($root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -like '*selected*' }) -join ' / ')"
+  Shot 'kp2-selected'
 }
 Round 'kp2-win-1' $p $entryPw $select
 Round 'kp2-win-2' $p $entryPw $select
