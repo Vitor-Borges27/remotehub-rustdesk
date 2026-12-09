@@ -9,11 +9,12 @@
 // O que este módulo faz:
 //
 // 1. `init()` (chamado no começo de `load_custom_client`, em toda entrada do programa):
-//    - padrões (DEFAULT_SETTINGS) do servidor do RemoteHub. É só padrão: o que o agente grava por
-//      `--option` continua valendo por cima;
 //    - travas (OVERWRITE_SETTINGS, ninguém muda: nem o usuário, nem a strategy, nem `--option`):
-//      `allow-hide-cm = N` (aviso de conexão SEMPRE visível), `enable-privacy-mode = N`,
-//      `allow-auto-update = N`; e `enable-check-update = N` nas opções locais.
+//      servidor do RemoteHub (ID, relay, api-server e chave pública do hbbs; decisão do dono em
+//      09/12/2026: quem está na máquina não consegue desviar os avisos assinados para outro
+//      servidor; trocar de servidor = build novo), `allow-hide-cm = N` (aviso de conexão SEMPRE
+//      visível), `enable-privacy-mode = N`, `allow-auto-update = N`; e `enable-check-update = N`
+//      nas opções locais.
 //
 // 2. `cabecalhos_aviso()` / `com_cabecalhos_proxy()` (ganchos em `post_request_` e
 //    `tcp_proxy_request`, src/common.rs): assinatura HMAC-SHA256 dos avisos da máquina
@@ -46,8 +47,10 @@ pub const PRIVACIDADE_BLOQUEADA: bool = true;
 pub const SEM_ATUALIZACAO: bool = true;
 
 // ─── servidor do RemoteHub (valores públicos por desenho) ─────────────────────────────────────
-const SERVIDOR_ID: &str = "rd-remotehub.selectoperadora.com.br";
-const SERVIDOR_RELAY: &str = "rd-remotehub.selectoperadora.com.br";
+// Iguais, byte a byte, aos que o agente grava (RUSTDESK_SERVIDOR_ID/RELAY e AGENTE_API_BASE + /rd
+// do .env de produção), para a rotina do agente não ver diferença a corrigir.
+const SERVIDOR_ID: &str = "rd-remotehub.selectoperadora.com.br:21116";
+const SERVIDOR_RELAY: &str = "rd-remotehub.selectoperadora.com.br:21117";
 const API_SERVER: &str = "https://remotehub.selectoperadora.com.br/rd";
 /// Chave PÚBLICA do hbbs (id_ed25519.pub). Não é segredo.
 const CHAVE_PUBLICA_HBBS: &str = "1xsB0tpdx1QfAWjDPoUvMKqPiQs61CX3G3rNSzv7BHA=";
@@ -62,8 +65,9 @@ impl Drop for Travas {
     }
 }
 
-/// Padrões do servidor do RemoteHub (o agente ainda pode gravar por cima com `--option`).
-const PADROES: &[(&str, &str)] = &[
+/// Servidor do RemoteHub, TRAVADO (OVERWRITE_SETTINGS): nem a tela do RustDesk, nem `--option`,
+/// nem a strategy desviam os avisos assinados para outro servidor.
+const SERVIDOR: &[(&str, &str)] = &[
     ("custom-rendezvous-server", SERVIDOR_ID),
     ("relay-server", SERVIDOR_RELAY),
     ("api-server", API_SERVER),
@@ -86,15 +90,9 @@ const TRAVAS_LOCAIS: &[(&str, &str)] = &[
     ("enable-check-update", "N"),
 ];
 
-/// Padrões do servidor + travas. Chamado no começo de `load_custom_client` (todas as entradas).
+/// Servidor + travas. Chamado no começo de `load_custom_client` (todas as entradas).
 #[must_use]
 pub fn init() -> Travas {
-    {
-        let mut padrao = config::DEFAULT_SETTINGS.write().unwrap();
-        for (k, v) in PADROES {
-            padrao.insert((*k).to_owned(), (*v).to_owned());
-        }
-    }
     aplicar_travas();
     Travas
 }
@@ -102,7 +100,7 @@ pub fn init() -> Travas {
 fn aplicar_travas() {
     {
         let mut travas = config::OVERWRITE_SETTINGS.write().unwrap();
-        for (k, v) in TRAVAS {
+        for (k, v) in SERVIDOR.iter().chain(TRAVAS) {
             travas.insert((*k).to_owned(), (*v).to_owned());
         }
     }
@@ -441,13 +439,17 @@ mod tests {
     }
 
     #[test]
-    fn padroes_do_servidor() {
-        let api = PADROES
+    fn servidor_travado() {
+        let api = SERVIDOR
             .iter()
             .find(|(k, _)| *k == "api-server")
             .map(|(_, v)| *v)
             .unwrap();
         assert!(api.starts_with("https://") && !api.ends_with('/'));
-        assert!(PADROES.iter().all(|(_, v)| !v.is_empty()));
+        assert!(SERVIDOR.iter().all(|(_, v)| !v.is_empty()));
+        let chaves: Vec<_> = SERVIDOR.iter().map(|(k, _)| *k).collect();
+        for k in ["custom-rendezvous-server", "relay-server", "api-server", "key"] {
+            assert!(chaves.contains(&k), "{}", k);
+        }
     }
 }

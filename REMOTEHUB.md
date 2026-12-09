@@ -33,7 +33,7 @@ Não remova nem enfraqueça essas travas.
 
 | Arquivo | Mudança |
 |---|---|
-| `src/remotehub.rs` (novo) | `init()`: servidor do RemoteHub como padrão (DEFAULT_SETTINGS: `custom-rendezvous-server`, `relay-server`, `key` pública do hbbs, `api-server`) e travas (OVERWRITE: `allow-hide-cm = N`, `enable-privacy-mode = N`, `allow-auto-update = N`; local `enable-check-update = N`). Assinatura HMAC-SHA256 dos avisos da máquina (protocolo v1 do RemoteHub), chave lida de `%ProgramData%\RemoteHub\aviso.chave`. Testes, incluindo o vetor do protocolo. |
+| `src/remotehub.rs` (novo) | `init()`: travas (OVERWRITE, ninguém muda pela tela, por `--option` nem pela strategy): servidor do RemoteHub (`custom-rendezvous-server`, `relay-server`, `key` pública do hbbs, `api-server`; trocar de servidor exige build novo), `allow-hide-cm = N`, `enable-privacy-mode = N`, `allow-auto-update = N`; local `enable-check-update = N`). Assinatura HMAC-SHA256 dos avisos da máquina (protocolo v1 do RemoteHub), chave lida de `%ProgramData%\RemoteHub\aviso.chave`. Testes, incluindo o vetor do protocolo. |
 | `src/lib.rs` | `mod remotehub;` |
 | `src/common.rs` | `load_custom_client` chama `remotehub::init()`; `post_request_` e `tcp_proxy_request` acrescentam os cabeçalhos de assinatura; `do_check_software_update` não consulta a RustDesk. |
 | `src/updater.rs` | `start_auto_update` não faz nada. |
