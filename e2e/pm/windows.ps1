@@ -17,8 +17,17 @@ public static class W {
 "@
 
 function Log($m) { $t = (Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff'); $l = "$t $m"; Write-Host $l; Add-Content "$Out\timeline.txt" $l }
+# Another process (RustDesk) can hold the clipboard open for a moment.
+function GetClip() {
+  for ($i = 0; $i -lt 20; $i++) { try { return (Get-Clipboard -Raw) } catch { Start-Sleep -Milliseconds 100 } }
+  throw 'Get-Clipboard kept failing'
+}
+function SetClip($v) {
+  for ($i = 0; $i -lt 20; $i++) { try { Set-Clipboard -Value $v; return } catch { Start-Sleep -Milliseconds 100 } }
+  throw 'Set-Clipboard kept failing'
+}
 function Clip() {
-  $t = Get-Clipboard -Raw
+  $t = GetClip
   if ($null -eq $t) { $t = '' }
   "formats=$([W]::CountClipboardFormats()) text=[$($t.Substring(0, [Math]::Min(40, $t.Length)))]"
 }
@@ -45,7 +54,7 @@ function Round($label, $proc, $entryPw, $select) {
   if ($select) { & $select $h }
   [Windows.Forms.SendKeys]::SendWait('^c')
   $deadline = (Get-Date).AddSeconds(5)
-  while ((Get-Clipboard -Raw) -ne $entryPw -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+  while ((GetClip) -ne $entryPw -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
   Log "   copied: $(Clip)"
   $prev = ''
   $deadline = (Get-Date).AddSeconds(25)
@@ -58,7 +67,7 @@ function Round($label, $proc, $entryPw, $select) {
   Start-Sleep -Seconds 5
   Log "   +5s after clear: $(Clip)"
   Shot "$label-cleared"
-  Set-Clipboard -Value "after-$label"
+  SetClip "after-$label"
   Log "   recopied: $(Clip)"
   Start-Sleep -Seconds 6
 }
@@ -73,7 +82,7 @@ Start-Sleep -Seconds 30
 Shot 'session'
 $remote = @(Get-Process rustdesk -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*Remote Desktop*' }).Count
 Log "rustdesk processes: $(@(Get-Process rustdesk).Count), remote desktop windows: $remote"
-Set-Clipboard -Value 'probe-windows-1'
+SetClip 'probe-windows-1'
 Log "probe copied: $(Clip)"
 Start-Sleep -Seconds 6
 
