@@ -1,9 +1,12 @@
 # PR 17508 e2e: KeePassXC and KeePass 2 on a Windows controller. The host's clipboard is logged on the host.
-param([string]$Secret, [string]$Root, [string]$Out)
+param([string]$Secret, [string]$Root, [string]$Out, [string]$Cases = 'kpxc,kp2')
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $lines = [IO.File]::ReadAllLines($Secret)
-$hostAddr = $lines[0]; $hostPw = $lines[1]
+$hostIp, $hostPort = $lines[0].Split(':'); $hostPw = $lines[1]
+# An alias keeps the address out of the session window's title in screenshots.
+Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n$hostIp pm17508-host"
+$hostAddr = "pm17508-host:$hostPort"
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @"
@@ -13,6 +16,8 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
 }
 "@
 
@@ -45,6 +50,7 @@ function Front($proc) {
   Start-Sleep -Milliseconds 500
   $h
 }
+function Click($x, $y) { [W]::SetCursorPos([int]$x, [int]$y) | Out-Null; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
 function WriteLf($path, $text) { [IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n")) }
 
 # One round: copy with the manager, watch the controller's clipboard until the manager clears it, then copy text.
@@ -107,8 +113,10 @@ Log "KeePassXC $((Get-Item $kx.FullName).VersionInfo.ProductVersion)"
 $p = Start-Process $kx.FullName -ArgumentList '--pw-stdin', $db -RedirectStandardInput "$Out\..\open.in" -PassThru
 Start-Sleep -Seconds 10
 Shot 'keepassxc'
-Round 'kpxc-win-1' $p $entryPw $null
-Round 'kpxc-win-2' $p $entryPw $null
+if ($Cases -like '*kpxc*') {
+  Round 'kpxc-win-1' $p $entryPw $null
+  Round 'kpxc-win-2' $p $entryPw $null
+}
 Stop-Process -Id $p.Id -Force
 
 # KeePass 2: select the entry through UI Automation, then Ctrl+C.
@@ -124,12 +132,23 @@ Shot 'keepass2'
 $select = {
   param($h)
   $root = [Windows.Automation.AutomationElement]::FromHandle($h)
-  $cond = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'e2e-entry')
-  $item = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
-  if ($null -eq $item) { Log '   entry not found'; return }
-  $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-  $item.SetFocus()
-  Start-Sleep -Milliseconds 300
+  $ct = [Windows.Automation.AutomationElement]::ControlTypeProperty
+  $items = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition($ct, [Windows.Automation.ControlType]::ListItem))))
+  Log "   list items: $(($items | ForEach-Object { $_.Current.Name }) -join ', ')"
+  $item = $items | Where-Object { $_.Current.Name -like '*e2e*' } | Select-Object -First 1
+  if ($item) {
+    $r = $item.Current.BoundingRectangle
+    Click ($r.X + 20) ($r.Y + $r.Height / 2)
+  } else {
+    # Fall back to the first row of the entry list, below its header.
+    $lists = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition($ct, [Windows.Automation.ControlType]::List))))
+    $list = $lists | Sort-Object { $_.Current.BoundingRectangle.X } -Descending | Select-Object -First 1
+    $r = $list.Current.BoundingRectangle
+    Log "   clicking the first row of the list at $($r.X),$($r.Y)"
+    Click ($r.X + 40) ($r.Y + 35)
+  }
+  Start-Sleep -Milliseconds 500
+  Log "   status: $((@($root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -like '*selected*' }) -join ' / ')"
 }
 Round 'kp2-win-1' $p $entryPw $select
 Round 'kp2-win-2' $p $entryPw $select

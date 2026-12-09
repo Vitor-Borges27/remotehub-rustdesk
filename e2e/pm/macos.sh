@@ -3,7 +3,10 @@
 set -u
 SECRET=$1; ROOT=$2; OUT=$3
 mkdir -p "$OUT"
-HOSTADDR=$(sed -n 1p "$SECRET"); HOSTPW=$(sed -n 2p "$SECRET")
+HOSTPW=$(sed -n 2p "$SECRET")
+# An alias keeps the address out of the session window's title in screenshots.
+echo "$(sed -n 1p "$SECRET" | cut -d: -f1) pm17508-host" | sudo tee -a /etc/hosts >/dev/null
+HOSTADDR="pm17508-host:$(sed -n 1p "$SECRET" | cut -d: -f2)"
 ts() { python3 -c 'import datetime; print(datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S.%f")[:-3])'; }
 log() { echo "$(ts) $*" | tee -a "$OUT/timeline.txt"; }
 items() { osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSPasteboard.generalPasteboard.pasteboardItems.count' 2>&1; }
