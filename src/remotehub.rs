@@ -24,6 +24,10 @@
 //    Sem chave, ou chave fora do formato, o aviso sai sem assinatura (a API decide). A chave nunca
 //    vai para log, erro nem IPC.
 //
+// 3. App do técnico (modificado em 2026-12-11; só com REMOTEHUB_VARIANTE=tecnico na compilação):
+//    nome "RemoteHub", só cliente, WebSocket travado, ID próprio, links `remotehub://` restritos
+//    (`ler_link_tecnico`, `args_tecnico_aceitos`). Ver o bloco "variante" abaixo e REMOTEHUB.md.
+//
 // O aviso de conexão NÃO pode ser escondido neste build (regra do RemoteHub: é suporte, não
 // vigilância). Não remova nem enfraqueça as travas daqui, de src/ipc.rs e de src/hbbs_http/sync.rs.
 
@@ -45,6 +49,9 @@ use std::{
 pub const PRIVACIDADE_BLOQUEADA: bool = true;
 /// Sem atualização automática nem consulta de versão à RustDesk: a versão é fixada pelo agente.
 pub const SEM_ATUALIZACAO: bool = true;
+/// Servidor só pelo build: o nome do executável (`rustdesk-host=…,key=…,api=….exe`) e a variável
+/// RUSTDESK_APPNAME não trocam servidor, chave nem api-server (src/platform/windows.rs).
+pub const SERVIDOR_TRAVADO: bool = true;
 
 // ─── servidor do RemoteHub (valores públicos por desenho) ─────────────────────────────────────
 // Iguais, byte a byte, aos que o agente grava (RUSTDESK_SERVIDOR_ID/RELAY e AGENTE_API_BASE + /rd
@@ -94,13 +101,21 @@ const TRAVAS_LOCAIS: &[(&str, &str)] = &[
 #[must_use]
 pub fn init() -> Travas {
     aplicar_travas();
+    if TECNICO {
+        garantir_id_tecnico();
+    }
     Travas
 }
 
 fn aplicar_travas() {
+    if TECNICO {
+        // Antes de qualquer leitura da configuração: o nome decide a pasta dela.
+        aplicar_tecnico();
+    }
     {
         let mut travas = config::OVERWRITE_SETTINGS.write().unwrap();
-        for (k, v) in SERVIDOR.iter().chain(TRAVAS) {
+        let tecnico: &[(&str, &str)] = if TECNICO { TRAVAS_TECNICO } else { &[] };
+        for (k, v) in SERVIDOR.iter().chain(TRAVAS).chain(tecnico) {
             travas.insert((*k).to_owned(), (*v).to_owned());
         }
     }
@@ -108,6 +123,256 @@ fn aplicar_travas() {
     for (k, v) in TRAVAS_LOCAIS {
         locais.insert((*k).to_owned(), (*v).to_owned());
     }
+}
+
+// ─── variante: máquina controlada | app do técnico ────────────────────────────────────────────
+//
+// O mesmo código gera os dois programas. A variante é escolhida NA COMPILAÇÃO pela variável de
+// ambiente REMOTEHUB_VARIANTE (`maquina`, o padrão, ou `tecnico`); o cargo recompila quando ela
+// muda (option_env! entra na lista de dependências da compilação). A máquina controlada continua
+// com APP_NAME "RustDesk" (ID, serviço e pasta dependem dele) e não muda nada com este bloco.
+//
+// App do técnico ("RemoteHub"): só cliente (conn-type = outgoing: não registra no hbbs, não
+// instala serviço, não aceita conexão), outra pasta de configuração (%APPDATA%\RemoteHub), outro
+// esquema de link (remotehub://, registrado na instalação a partir do nome), WebSocket travado
+// (allow-websocket = Y, websocket-port = 21120, rustdesk/rustdesk#16691) e sem campo de ID na tela
+// (a sessão só nasce no painel). Convive no mesmo PC com o RustDesk oficial e com o nosso build da
+// máquina controlada: nome, pasta, pipes da IPC, janela (título) e esquema são outros.
+
+const fn igual(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+const VARIANTE: Option<&str> = option_env!("REMOTEHUB_VARIANTE");
+
+/// true no app do técnico (compilado com REMOTEHUB_VARIANTE=tecnico).
+pub const TECNICO: bool = match VARIANTE {
+    Some(v) => igual(v, "tecnico"),
+    None => false,
+};
+
+// Valor desconhecido não compila (erro de digitação não pode gerar o programa errado).
+const _: () = assert!(match VARIANTE {
+    Some(v) => igual(v, "tecnico") || igual(v, "maquina") || v.is_empty(),
+    None => true,
+});
+
+/// Nome do app do técnico. Daqui saem a pasta da configuração, o esquema `remotehub://`, o
+/// executável instalado (`RemoteHub.exe`), a pasta em Arquivos de Programas e o título da janela.
+pub const NOME_TECNICO: &str = "RemoteHub";
+
+/// Opção embutida que a tela (Flutter) lê por `mainGetBuildinOption` para saber que é o app do
+/// técnico (mesmo nome em flutter/lib/remotehub/tecnico.dart).
+pub const OPCAO_TECNICO: &str = "remotehub-tecnico";
+
+/// Travas a mais do app do técnico (OVERWRITE_SETTINGS). Só valem com TECNICO.
+const TRAVAS_TECNICO: &[(&str, &str)] = &[
+    // Sessão do técnico pelo WebSocket na 21120 (nginx com TLS), como no CLAUDE.md do RemoteHub.
+    ("allow-websocket", "Y"),
+    ("websocket-port", "21120"),
+];
+
+/// Opções embutidas (BUILTIN_SETTINGS) do app do técnico: escondem da tela o que está travado.
+const EMBUTIDAS_TECNICO: &[(&str, &str)] = &[
+    (OPCAO_TECNICO, "Y"),
+    ("hide-server-settings", "Y"),
+    ("hide-websocket-settings", "Y"),
+    ("hide-security-settings", "Y"),
+    ("hide-stop-service", "Y"),
+];
+
+fn aplicar_tecnico() {
+    *config::APP_NAME.write().unwrap() = NOME_TECNICO.to_owned();
+    // Só cliente: sem serviço, sem registro no hbbs, sem aceitar conexão (upstream: "outgoing only").
+    config::HARD_SETTINGS
+        .write()
+        .unwrap()
+        .insert("conn-type".to_owned(), "outgoing".to_owned());
+    let mut embutidas = config::BUILTIN_SETTINGS.write().unwrap();
+    for (k, v) in EMBUTIDAS_TECNICO {
+        embutidas.insert((*k).to_owned(), (*v).to_owned());
+    }
+}
+
+/// O ID automático do RustDesk vem do MAC (no máximo 0x1FFFFFFF = 536.870.911): o app do técnico
+/// teria o MESMO ID inicial do RustDesk oficial e da máquina controlada no mesmo PC. Como ele não
+/// registra no hbbs (nunca troca de ID por conflito), sorteia um ID numa faixa que o MAC não
+/// alcança (1.000.000.000 a 1.999.999.999, a mesma do celular no upstream), uma vez só.
+fn garantir_id_tecnico() {
+    if !Config::get_id_or(String::new()).is_empty() {
+        return;
+    }
+    Config::set_id(&id_tecnico(OsRng.next_u32()));
+}
+
+fn id_tecnico(sorteio: u32) -> String {
+    (1_000_000_000u32 + sorteio % 1_000_000_000).to_string()
+}
+
+// ─── links do app do técnico ──────────────────────────────────────────────────────────────────
+//
+// O navegador (painel) só abre o app com estes formatos. O resto é recusado aqui (core_main, antes
+// da tela) e de novo na tela (flutter/lib/remotehub/tecnico.dart):
+//   remotehub://<id>?password=<senha codificada>   sessão autorizada pelo painel
+//   remotehub://parear?codigo=XXXX-XXXX           "Vincular este computador"
+//   remotehub://                                   só traz a janela para a frente
+// Nada de `id@servidor`, `?key=`, `relay`, `connect/`, `file-transfer/`, `terminal/`,
+// `port-forward/`, `rdp/`, `config/`, `password/` nem outro parâmetro.
+
+pub const ESQUEMA_TECNICO: &str = "remotehub";
+
+/// Alfabeto do código de pareamento (igual ao do RemoteHub, api/src/rustdesk/pareamento.js).
+const ALFABETO_PAREAMENTO: &str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+/// Teto do valor codificado da senha (política: até 128 caracteres; codificado até 3 bytes cada).
+const SENHA_CODIFICADA_MAX: usize = 128 * 3;
+
+#[allow(dead_code)] // os campos servem à tela e aos testes
+#[derive(Debug, PartialEq, Eq)]
+pub enum LinkTecnico {
+    Abrir,
+    Conectar { id: String },
+    Parear { codigo: String },
+}
+
+/// `<esquema>:` no começo, sem diferenciar maiúsculas (sem fatiar texto fora de ASCII).
+fn comeca_com(s: &str, prefixo: &str) -> bool {
+    s.as_bytes()
+        .get(..prefixo.len())
+        .map_or(false, |p| p.eq_ignore_ascii_case(prefixo.as_bytes()))
+}
+
+/// Lê um link do app do técnico. None para qualquer coisa fora dos formatos aceitos. A senha não é
+/// devolvida: só conferida (quem a lê é a tela, do mesmo link).
+pub fn ler_link_tecnico(link: &str) -> Option<LinkTecnico> {
+    let prefixo = format!("{}://", ESQUEMA_TECNICO);
+    if !comeca_com(link, &prefixo) {
+        return None;
+    }
+    let resto = &link[prefixo.len()..];
+    // Só ASCII de URL sem nada que mude a leitura do link (#, @, :, \, +, espaço, aspas...).
+    if !resto
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || b"/?=&-%._~!*'()_".contains(&c))
+    {
+        return None;
+    }
+    let (alvo, consulta) = match resto.split_once('?') {
+        Some((a, c)) => (a, Some(c)),
+        None => (resto, None),
+    };
+    if consulta.is_none() && alvo.bytes().all(|c| c == b'/') {
+        return Some(LinkTecnico::Abrir);
+    }
+    // Uma barra no fim é tolerada (o Windows ou o navegador às vezes acrescentam).
+    let alvo = alvo.strip_suffix('/').unwrap_or(alvo);
+    let params = parametros(consulta?)?;
+    if alvo == "parear" {
+        let [("codigo", codigo)] = params.as_slice() else {
+            return None;
+        };
+        return codigo_pareamento(codigo).map(|codigo| LinkTecnico::Parear { codigo });
+    }
+    // ID do catálogo do RemoteHub: só dígitos, 6 a 15 (igual ao maquinasController da API).
+    if !(6..=15).contains(&alvo.len()) || !alvo.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let [("password", senha)] = params.as_slice() else {
+        return None;
+    };
+    if senha.is_empty() || senha.len() > SENHA_CODIFICADA_MAX || !percent_valido(senha) {
+        return None;
+    }
+    Some(LinkTecnico::Conectar {
+        id: alvo.to_owned(),
+    })
+}
+
+/// `k=v&k=v` → pares. Recusa parâmetro sem `=`, chave vazia, repetida ou fora de minúsculas.
+fn parametros(consulta: &str) -> Option<Vec<(&str, &str)>> {
+    let mut v: Vec<(&str, &str)> = Vec::new();
+    for par in consulta.split('&') {
+        let (k, valor) = par.split_once('=')?;
+        if k.is_empty()
+            || !k.bytes().all(|c| c.is_ascii_lowercase())
+            || v.iter().any(|(k2, _)| *k2 == k)
+        {
+            return None;
+        }
+        v.push((k, valor));
+    }
+    Some(v)
+}
+
+/// `%` só seguido de dois dígitos hex.
+fn percent_valido(s: &str) -> bool {
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            if i + 2 >= b.len() || !b[i + 1].is_ascii_hexdigit() || !b[i + 2].is_ascii_hexdigit() {
+                return false;
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    true
+}
+
+/// `XXXX-XXXX` ou `XXXXXXXX`, letras do alfabeto (maiúsculas ou minúsculas) → `XXXX-XXXX`.
+fn codigo_pareamento(s: &str) -> Option<String> {
+    if !s.is_ascii() {
+        return None;
+    }
+    let limpo = match s.len() {
+        8 => s.to_owned(),
+        9 if s.as_bytes()[4] == b'-' => format!("{}{}", &s[..4], &s[5..]),
+        _ => return None,
+    }
+    .to_ascii_uppercase();
+    if !limpo.chars().all(|c| ALFABETO_PAREAMENTO.contains(c)) {
+        return None;
+    }
+    Some(format!("{}-{}", &limpo[..4], &limpo[4..]))
+}
+
+/// Argumentos que abrem conexão pela linha de comando (upstream). No app do técnico, nenhum: a
+/// sessão só nasce no painel, pelo link.
+const ARGS_CONEXAO: &[&str] = &[
+    "--connect",
+    "--play",
+    "--file-transfer",
+    "--view-camera",
+    "--port-forward",
+    "--terminal",
+    "--terminal-admin",
+    "--rdp",
+];
+
+/// App do técnico: confere os argumentos do processo (sem o executável) no começo do core_main.
+/// Recusa argumento de conexão por ID, link fora dos formatos aceitos e link junto de qualquer
+/// outro argumento (o navegador passa só o link: argumento a mais é injeção).
+pub fn args_tecnico_aceitos(args: &[String]) -> bool {
+    if args.iter().any(|a| ARGS_CONEXAO.contains(&a.as_str())) {
+        return false;
+    }
+    let esquema = format!("{}:", ESQUEMA_TECNICO);
+    if !args.iter().any(|a| comeca_com(a, &esquema)) {
+        return true;
+    }
+    args.len() == 1 && ler_link_tecnico(&args[0]).is_some()
 }
 
 // ─── assinatura dos avisos (protocolo v1) ─────────────────────────────────────────────────────
@@ -451,5 +716,149 @@ mod tests {
         for k in ["custom-rendezvous-server", "relay-server", "api-server", "key"] {
             assert!(chaves.contains(&k), "{}", k);
         }
+        assert!(SERVIDOR_TRAVADO);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn nome_do_executavel_nao_troca_servidor() {
+        assert!(crate::platform::windows::get_license_from_exe_name().is_err());
+    }
+
+    // ─── app do técnico ───────────────────────────────────────────────────────────────────────
+
+    #[test]
+    fn variante() {
+        // O teste roda nas duas variantes; o que muda é só o valor de TECNICO.
+        assert_eq!(TECNICO, option_env!("REMOTEHUB_VARIANTE") == Some("tecnico"));
+        assert_eq!(NOME_TECNICO.to_lowercase(), ESQUEMA_TECNICO);
+        assert_ne!(NOME_TECNICO, "RustDesk");
+        assert!(igual("tecnico", "tecnico") && !igual("tecnico", "tecnic") && !igual("a", "b"));
+    }
+
+    #[test]
+    fn travas_do_tecnico() {
+        let ws = TRAVAS_TECNICO.iter().find(|(k, _)| *k == "allow-websocket").map(|(_, v)| *v);
+        assert_eq!(ws, Some("Y"));
+        assert!(config::option2bool("allow-websocket", "Y"));
+        let porta = TRAVAS_TECNICO.iter().find(|(k, _)| *k == "websocket-port").map(|(_, v)| *v);
+        assert_eq!(porta, Some("21120"));
+        // não religa nada do que as travas comuns desligam
+        for (k, _) in TRAVAS_TECNICO {
+            assert!(!TRAVAS.iter().any(|(k2, _)| k2 == k), "{}", k);
+        }
+        assert!(EMBUTIDAS_TECNICO.contains(&(OPCAO_TECNICO, "Y")));
+    }
+
+    #[test]
+    fn id_do_tecnico_fora_da_faixa_do_mac() {
+        for s in [0u32, 1, 999_999_999, 1_000_000_000, u32::MAX] {
+            let id: u64 = id_tecnico(s).parse().unwrap();
+            assert!((1_000_000_000..2_000_000_000).contains(&id), "{}", id);
+            assert!(id > 0x1FFF_FFFF);
+            assert_eq!(id_tecnico(s).len(), 10);
+        }
+    }
+
+    #[test]
+    fn links_aceitos() {
+        use LinkTecnico::*;
+        let conectar = |id: &str| Some(Conectar { id: id.to_owned() });
+        for (link, esperado) in [
+            ("remotehub://123456789?password=abc", conectar("123456789")),
+            ("remotehub://123456789/?password=abc", conectar("123456789")),
+            ("REMOTEHUB://123456789?password=abc", conectar("123456789")),
+            ("remotehub://1234567890?password=Senha%40Forte%2B1", conectar("1234567890")),
+            ("remotehub://123456?password=x", conectar("123456")),
+            ("remotehub://123456789012345?password=x", conectar("123456789012345")),
+            ("remotehub://parear?codigo=ABCD-EF23", Some(Parear { codigo: "ABCD-EF23".into() })),
+            ("remotehub://parear/?codigo=abcdef23", Some(Parear { codigo: "ABCD-EF23".into() })),
+            ("remotehub://", Some(Abrir)),
+            ("remotehub:///", Some(Abrir)),
+        ] {
+            assert_eq!(ler_link_tecnico(link), esperado, "{}", link);
+        }
+    }
+
+    #[test]
+    fn links_recusados() {
+        for link in [
+            "",
+            "rustdesk://123456789?password=abc",
+            "remotehub:123456789?password=abc",
+            "remotehubx://123456789?password=abc",
+            // sem senha, senha vazia, senha com codificação quebrada ou grande demais
+            "remotehub://123456789",
+            "remotehub://123456789?password=",
+            "remotehub://123456789?password=a%2",
+            "remotehub://123456789?password=a%zz",
+            // outro servidor, chave, relay, aprovação, parâmetro repetido ou desconhecido
+            "remotehub://123456789@outro.exemplo.com?password=abc",
+            "remotehub://123456789/r@outro.exemplo.com?password=abc",
+            "remotehub://123456789?password=abc&key=AAAA",
+            "remotehub://123456789?password=abc&relay=true",
+            "remotehub://123456789?password=abc&request-approval=true",
+            "remotehub://123456789?password=abc&password=def",
+            "remotehub://123456789?PASSWORD=abc",
+            "remotehub://123456789?password=abc#x",
+            "remotehub://123456789?password=a+b",
+            "remotehub://123456789?password=a b",
+            "remotehub://123456789?password=a\"b",
+            "remotehub://123456789:21116?password=abc",
+            // ID fora do formato do catálogo
+            "remotehub://12345?password=abc",
+            "remotehub://1234567890123456?password=abc",
+            "remotehub://12345678a?password=abc",
+            "remotehub://123456789//?password=abc",
+            // outros tipos de conexão do upstream
+            "remotehub://connect/123456789?password=abc",
+            "remotehub://file-transfer/123456789?password=abc",
+            "remotehub://terminal/123456789?password=abc",
+            "remotehub://terminal-admin/123456789?password=abc",
+            "remotehub://port-forward/123456789?password=abc",
+            "remotehub://rdp/123456789?password=abc",
+            "remotehub://view-camera/123456789?password=abc",
+            "remotehub://connection/new/123456789?password=abc",
+            "remotehub://config/abc",
+            "remotehub://password/abc",
+            // pareamento fora do formato
+            "remotehub://parear",
+            "remotehub://parear?codigo=",
+            "remotehub://parear?codigo=ABCD-EF2",
+            "remotehub://parear?codigo=ABCD-EF234",
+            "remotehub://parear?codigo=ABCDEF0I",
+            "remotehub://parear?codigo=ABCD_EF23",
+            "remotehub://parear?codigo=ABCD-EF23&password=x",
+            "remotehub://parear?codigo=ABCD-EF23&codigo=ABCD-EF23",
+            // fora de ASCII (não pode quebrar a leitura)
+            "remotehub://123456789?password=á",
+            "remotehubé",
+        ] {
+            assert_eq!(ler_link_tecnico(link), None, "{}", link);
+        }
+        let grande = format!("remotehub://123456789?password={}", "a".repeat(SENHA_CODIFICADA_MAX + 1));
+        assert_eq!(ler_link_tecnico(&grande), None);
+        let no_limite = format!("remotehub://123456789?password={}", "a".repeat(SENHA_CODIFICADA_MAX));
+        assert!(ler_link_tecnico(&no_limite).is_some());
+    }
+
+    #[test]
+    fn argumentos_do_tecnico() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(args_tecnico_aceitos(&a(&[])));
+        assert!(args_tecnico_aceitos(&a(&["--install"])));
+        assert!(args_tecnico_aceitos(&a(&["--cm"])));
+        assert!(args_tecnico_aceitos(&a(&["remotehub://123456789?password=abc"])));
+        assert!(args_tecnico_aceitos(&a(&["remotehub://parear?codigo=ABCD-EF23"])));
+        // conexão por ID pela linha de comando
+        for flag in ARGS_CONEXAO {
+            assert!(!args_tecnico_aceitos(&a(&[*flag, "123456789"])), "{}", flag);
+        }
+        // link inválido, ou junto de outro argumento (injeção)
+        assert!(!args_tecnico_aceitos(&a(&["remotehub://123456789?password=abc&key=x"])));
+        assert!(!args_tecnico_aceitos(&a(&["remotehub://123456789?password=abc", "--uninstall"])));
+        assert!(!args_tecnico_aceitos(&a(&["--uninstall", "remotehub://"])));
+        assert!(!args_tecnico_aceitos(&a(&["RemoteHub:abc"])));
+        assert!(!args_tecnico_aceitos(&a(&["é", "remotehub://"])));
     }
 }

@@ -27,6 +27,7 @@ import 'package:url_launcher/url_launcher_string.dart';
 
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/login.dart';
+import '../../remotehub/tecnico.dart'; // RemoteHub
 
 const double _kTabWidth = 200;
 const double _kTabHeight = 42;
@@ -2631,6 +2632,11 @@ class _AboutState extends State<_About> {
                     translate('Website'),
                     style: linkStyle,
                   ).marginSymmetric(vertical: 4.0)),
+              // RemoteHub: aviso de trabalho derivado (AGPL-3.0) e onde está o código-fonte.
+              if (isRemoteHubTecnico)
+                SelectionArea(
+                    child: Text(kRemoteHubAvisoLicenca)
+                        .marginSymmetric(vertical: 4.0)),
               Container(
                 decoration: const BoxDecoration(color: Color(0xFF2c8cff)),
                 padding:

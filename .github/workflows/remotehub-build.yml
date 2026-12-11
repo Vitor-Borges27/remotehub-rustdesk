@@ -9,6 +9,9 @@
 #     o driver de impressora (menos binário de terceiro);
 #   - roda os testes do módulo `remotehub` (vetor do protocolo) e os da strategy;
 #   - saída: zip da pasta compilada (rustdesk.exe e DLLs), SHA256SUMS e BUILD.txt.
+#   - `variante`: `maquina` (padrão; o programa das máquinas controladas, sem mudança nenhuma) ou
+#     `tecnico` (app do técnico "RemoteHub": REMOTEHUB_VARIANTE=tecnico na compilação, ícone e
+#     logo de remotehub/tecnico/, executável RemoteHub.exe no zip).
 #
 # Ver REMOTEHUB.md.
 
@@ -21,6 +24,14 @@ on:
         description: "Número do build (1.5.3-remotehub.N)"
         required: true
         type: string
+      variante:
+        description: "maquina (máquina controlada) ou tecnico (app do técnico RemoteHub)"
+        required: true
+        type: choice
+        options:
+          - maquina
+          - tecnico
+        default: maquina
       testes_completos:
         description: "Rodar também todos os testes da biblioteca (como o CI do upstream)"
         required: false
@@ -49,8 +60,10 @@ jobs:
     env:
       TARGET: x86_64-pc-windows-msvc
       VCPKG_TRIPLET: x64-windows-static
+      # Lida pelo src/remotehub.rs (option_env!) em toda compilação e teste deste job.
+      REMOTEHUB_VARIANTE: ${{ inputs.variante }}
     steps:
-      - name: Conferir o número do build
+      - name: Conferir o número do build e a variante
         shell: bash
         env:
           NUMERO: ${{ inputs.numero }}
@@ -58,7 +71,14 @@ jobs:
           if ! [[ "$NUMERO" =~ ^[0-9]{1,4}$ ]]; then
             echo "numero inválido: use só dígitos (ex.: 1)"; exit 1
           fi
+          case "$REMOTEHUB_VARIANTE" in
+            maquina) PREFIXO="rustdesk"; EXE="rustdesk.exe" ;;
+            tecnico) PREFIXO="remotehub-tecnico"; EXE="RemoteHub.exe" ;;
+            *) echo "variante inválida: $REMOTEHUB_VARIANTE"; exit 1 ;;
+          esac
           echo "VERSAO_BUILD=${VERSION}-remotehub.${NUMERO}" >> "$GITHUB_ENV"
+          echo "PREFIXO_SAIDA=${PREFIXO}" >> "$GITHUB_ENV"
+          echo "EXE_SAIDA=${EXE}" >> "$GITHUB_ENV"
 
       - name: Export GitHub Actions cache environment variables
         uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
@@ -118,7 +138,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
-          prefix-key: remotehub-windows-2022
+          # um cache por variante (a máquina mantém a chave de antes)
+          prefix-key: ${{ inputs.variante == 'tecnico' && 'remotehub-tecnico-windows-2022' || 'remotehub-windows-2022' }}
 
       - name: Setup vcpkg with Github Actions binary cache
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
@@ -146,6 +167,28 @@ jobs:
             exit 1
           fi
 
+      # App do técnico: só troca arquivos de marca antes da compilação (nada disso existe no git
+      # nos caminhos do upstream; o build da máquina continua com os do RustDesk).
+      - name: Marca do app do técnico
+        if: ${{ inputs.variante == 'tecnico' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp remotehub/tecnico/app_icon.ico flutter/windows/runner/resources/app_icon.ico
+          # atalhos e "Adicionar ou remover programas" (get_custom_icon, src/platform/windows.rs)
+          cp remotehub/tecnico/app_icon.ico flutter/assets/icon.ico
+          cp remotehub/tecnico/icon.svg flutter/assets/icon.svg
+          cp remotehub/tecnico/logo.png flutter/assets/logo.png
+          RC=flutter/windows/runner/Runner.rc
+          sed -i \
+            -e 's|"FileDescription", "RustDesk Remote Desktop"|"FileDescription", "RemoteHub (baseado no RustDesk)"|' \
+            -e 's|"InternalName", "rustdesk"|"InternalName", "remotehub"|' \
+            -e 's|"OriginalFilename", "rustdesk.exe"|"OriginalFilename", "RemoteHub.exe"|' \
+            -e 's|"ProductName", "RustDesk"|"ProductName", "RemoteHub"|' \
+            "$RC"
+          grep -q '"ProductName", "RemoteHub"' "$RC"
+          grep -q '"FileDescription", "RemoteHub (baseado no RustDesk)"' "$RC"
+
       - name: Build rustdesk
         run: |
           python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
@@ -170,10 +213,17 @@ jobs:
         run: |
           set -euo pipefail
           test -f rustdesk/rustdesk.exe
+          if [ "$EXE_SAIDA" != "rustdesk.exe" ]; then
+            # App do técnico: o executável já sai com o nome do app (o instalador embutido manteria
+            # assim; ver rename_exe_cmd em src/platform/windows.rs).
+            mv rustdesk/rustdesk.exe "rustdesk/${EXE_SAIDA}"
+          fi
+          test -f "rustdesk/${EXE_SAIDA}"
           mkdir -p saida
-          NOME="rustdesk-${VERSAO_BUILD}-windows-x86_64"
+          NOME="${PREFIXO_SAIDA}-${VERSAO_BUILD}-windows-x86_64"
           {
             echo "build:    ${VERSAO_BUILD}"
+            echo "variante: ${REMOTEHUB_VARIANTE}"
             echo "origem:   RustDesk ${VERSION} (AGPL-3.0) com as mudanças do RemoteHub (REMOTEHUB.md)"
             echo "repo:     ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
             echo "commit:   $(git rev-parse HEAD)"
@@ -182,11 +232,11 @@ jobs:
             echo "data:     $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "rust:     $(rustc --version)"
             echo "flutter:  ${FLUTTER_VERSION}"
-            echo "assinado: nao (assinar o rustdesk.exe e as DLLs no PC do dono antes de distribuir)"
+            echo "assinado: nao (assinar o ${EXE_SAIDA} e as DLLs no PC do dono antes de distribuir)"
           } > saida/BUILD.txt
           cp saida/BUILD.txt rustdesk/BUILD-REMOTEHUB.txt
           (cd rustdesk && 7z a -tzip "../saida/${NOME}.zip" . > /dev/null)
-          (cd rustdesk && sha256sum rustdesk.exe *.dll) > saida/conteudo.sha256
+          (cd rustdesk && sha256sum "${EXE_SAIDA}" *.dll) > saida/conteudo.sha256
           (cd saida && sha256sum "${NOME}.zip" BUILD.txt conteudo.sha256 > SHA256SUMS)
           cat saida/SHA256SUMS
           cat saida/conteudo.sha256
@@ -194,7 +244,7 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: rustdesk-${{ env.VERSAO_BUILD }}-windows-x86_64
+          name: ${{ env.PREFIXO_SAIDA }}-${{ env.VERSAO_BUILD }}-windows-x86_64
           path: saida/
           if-no-files-found: error
           retention-days: 30

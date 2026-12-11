@@ -19,6 +19,7 @@ import '../../common/formatter/id_formatter.dart';
 import '../../common/widgets/peer_tab_page.dart';
 import '../../common/widgets/autocomplete.dart';
 import '../../models/platform_model.dart';
+import '../../remotehub/tecnico.dart'; // RemoteHub
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
 
 class OnlineStatusWidget extends StatefulWidget {
@@ -303,6 +304,8 @@ class _ConnectionPageState extends State<ConnectionPage>
 
   @override
   Widget build(BuildContext context) {
+    // RemoteHub: app do técnico sem campo de ID nem listas (a sessão só nasce no painel).
+    if (isRemoteHubTecnico) return const RemoteHubPainelTecnico();
     final isOutgoingOnly = bind.isOutgoingOnly();
     return Column(
       children: [

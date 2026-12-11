@@ -40,6 +40,7 @@ import 'desktop/pages/view_camera_page.dart' as desktop_view_camera;
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
 import 'models/model.dart';
 import 'models/platform_model.dart';
+import 'remotehub/tecnico.dart'; // RemoteHub
 
 import 'package:flutter_hbb/native/win32.dart'
     if (dart.library.html) 'package:flutter_hbb/web/win32.dart';
@@ -2402,6 +2403,8 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
 }
 
 List<String>? urlLinkToCmdArgs(Uri uri) {
+  // RemoteHub: no app do técnico só os links do painel (flutter/lib/remotehub/tecnico.dart).
+  if (isRemoteHubTecnico) return remoteHubLinkToCmdArgs(uri);
   String? command;
   String? id;
   final options = [

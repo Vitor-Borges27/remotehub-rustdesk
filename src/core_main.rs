@@ -94,6 +94,16 @@ pub fn core_main() -> Option<CoreMainAction> {
         }
         i += 1;
     }
+    // RemoteHub (app do técnico): sem conexão por ID pela linha de comando e só os links
+    // `remotehub://` aceitos (src/remotehub.rs). Recusado → o processo termina aqui, antes da
+    // tela e antes de repassar o link para uma janela já aberta.
+    if crate::remotehub::TECNICO {
+        let todos: Vec<String> = std::env::args().skip(1).collect();
+        if !crate::remotehub::args_tecnico_aceitos(&todos) {
+            hbb_common::log::warn!("RemoteHub: argumentos recusados no app do técnico");
+            return None;
+        }
+    }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     if args.is_empty() {
         #[cfg(target_os = "linux")]

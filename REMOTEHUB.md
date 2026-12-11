@@ -4,8 +4,12 @@ Este repositório é um **trabalho derivado do [RustDesk](https://github.com/rus
 (tag `1.5.3`, commit `95cca3f661f635b3cc85c04935fe8d96d8f432ef`; submódulo `libs/hbb_common` em
 `fae47e024dd83cef6aaecde0aa7d11731df11649`, **sem mudança**). Não é o RustDesk oficial nem é mantido pela equipe do RustDesk.
 
-É o programa instalado nas **máquinas controladas** pelo RemoteHub (sistema de acesso remoto de suporte). O técnico
-continua usando o client oficial do RustDesk.
+Do mesmo código saem dois programas (variante escolhida na compilação, ver "App do técnico"):
+
+- o instalado nas **máquinas controladas** pelo RemoteHub (sistema de acesso remoto de suporte), que continua se
+  chamando RustDesk por dentro;
+- o **app do técnico "RemoteHub"** (desde 11/12/2026), só cliente, que substitui o client oficial do RustDesk do lado
+  de quem atende.
 
 ## Licença e aviso de modificação (AGPL-3.0)
 
@@ -13,7 +17,7 @@ O RustDesk é distribuído sob a **GNU Affero General Public License v3.0** (arq
 trabalho derivado inteiro, incluindo os arquivos novos, também está sob a AGPL-3.0. Os avisos de copyright do
 RustDesk foram mantidos.
 
-**Modificado pelo RemoteHub em 09/12/2026.** Todo trecho mudado está marcado com `RemoteHub:`
+**Modificado pelo RemoteHub em 09/12/2026 e 11/12/2026 (app do técnico).** Todo trecho mudado está marcado com `RemoteHub:`
 (`git grep -n "RemoteHub"` lista o patch inteiro). O código-fonte correspondente a cada binário distribuído é o commit
 indicado no `BUILD.txt` que acompanha o binário.
 
@@ -44,9 +48,44 @@ Não remova nem enfraqueça essas travas.
 | `.github/workflows/remotehub-build.yml` (novo) | compilação só Windows x64, à mão (`workflow_dispatch`), sem segredo e sem release. |
 | `.github/workflows/{ci,flutter-ci,flutter-tag,flutter-nightly,fdroid,update-webpki-roots}.yml` | job com `if: github.repository == 'rustdesk/rustdesk'` (não rodam no fork). |
 | `REMOTEHUB.md` (novo) | este arquivo. |
+| `src/platform/windows.rs` | `get_license_from_exe_name` sempre recusa (11/12/2026): o nome do executável (`rustdesk-host=…,key=…,api=….exe`) e a variável `RUSTDESK_APPNAME` não trocam mais servidor, chave nem api-server (passavam por cima do OVERWRITE). Vale para as duas variantes. |
+| `src/core_main.rs` | só no app do técnico: confere os argumentos (`remotehub::args_tecnico_aceitos`) antes de tudo. |
+| `flutter/lib/remotehub/tecnico.dart` (novo), `flutter/lib/common.dart`, `flutter/lib/desktop/pages/connection_page.dart`, `flutter/lib/desktop/pages/desktop_setting_page.dart` | só no app do técnico: filtro dos links, tela inicial sem campo de ID, diálogo "Vincular este computador", aviso AGPL no "Sobre". |
+| `remotehub/tecnico/` (novo) | ícone (`app_icon.ico`), logo (`logo.png`) e `icon.svg` do app do técnico, copiados pelo workflow só na variante `tecnico`. |
 
-**Não mudou**: `APP_NAME` continua "RustDesk" (dele dependem a pasta de configuração, o ID da máquina, os pipes da IPC
-e o nome do serviço); ícones; submódulo `hbb_common`; formato do ID e do uuid.
+**Não mudou** (máquina controlada): `APP_NAME` continua "RustDesk" (dele dependem a pasta de configuração, o ID da
+máquina, os pipes da IPC e o nome do serviço); ícones; submódulo `hbb_common`; formato do ID e do uuid. Compilado sem
+`REMOTEHUB_VARIANTE` (ou com `maquina`), o programa é o mesmo de antes, menos o nome do executável que já não troca
+servidor.
+
+## App do técnico (variante `tecnico`, 11/12/2026)
+
+O técnico passa a usar o app **RemoteHub** em vez do RustDesk de prateleira. Mesmo código, compilado com
+`REMOTEHUB_VARIANTE=tecnico` (`option_env!` em `src/remotehub.rs`; valor desconhecido não compila). No `init()`:
+
+| O quê | Como | Efeito |
+|---|---|---|
+| Nome "RemoteHub" | `APP_NAME` (mesmo mecanismo do "custom client" do upstream, sem o `custom.txt` assinado pela RustDesk) | pasta `%APPDATA%\RemoteHub`, pipes `\\.\pipe\RemoteHub\…`, janela "RemoteHub", instala em `C:\Program Files\RemoteHub\RemoteHub.exe`, registra o esquema `remotehub://` (`HKCR\remotehub`, `get_after_install`) e textos com "RemoteHub" (`lang.rs`; "Powered by RustDesk" fica) |
+| Só cliente | `conn-type = outgoing` (HARD_SETTINGS, "outgoing only" do upstream) | não cria serviço (`get_create_service`), não registra no hbbs (`RendezvousMediator::start_all`), não aceita conexão, sem ID/senha na tela, sem bandeja |
+| Servidor e WebSocket travados | OVERWRITE: os quatro do servidor (iguais aos da máquina) + `allow-websocket = Y`, `websocket-port = 21120` | contorna o rustdesk/rustdesk#16691; o técnico não configura nada |
+| ID próprio | sorteado uma vez em 1.000.000.000–1.999.999.999 | o ID automático do upstream vem do MAC (≤ 536.870.911) e seria igual ao do RustDesk oficial e ao da máquina controlada no mesmo PC |
+| Tela | `remotehub-tecnico = Y` e `hide-server/websocket/security-settings`, `hide-stop-service` (BUILTIN) | lado direito da tela inicial troca o campo de ID, recentes, favoritos e catálogo por "As sessões são abertas pelo painel" + "Vincular este computador" |
+
+**Links aceitos** (o resto é recusado no `core_main`, antes da tela e antes de repassar para a janela aberta, e de novo
+em `remoteHubLinkToCmdArgs`):
+
+- `remotehub://<id>?password=<senha com encodeURIComponent>`: ID só com 6 a 15 dígitos, só o parâmetro `password`;
+- `remotehub://parear?codigo=XXXX-XXXX`: abre o diálogo "Vincular este computador" com o código preenchido; o técnico
+  confirma e o app chama `/api/login` com o código no campo senha (o mesmo pareamento de hoje);
+- `remotehub://`: só traz a janela.
+
+Recusados: `id@servidor`, `/r@servidor`, `key`, `relay`, `request-approval`, parâmetro repetido ou desconhecido,
+`connect/`, `file-transfer/`, `terminal/`, `port-forward/`, `rdp/`, `view-camera/`, `config/`, `password/`, link junto de
+outro argumento, e `--connect`/`--play`/… pela linha de comando.
+
+**Instalação**: abrir `RemoteHub.exe` do zip e clicar em Instalar, ou `RemoteHub.exe --silent-install` (administrador).
+Só depois de instalado o Windows conhece o esquema `remotehub://`. Convive com o RustDesk oficial e com a máquina
+controlada no mesmo PC.
 
 ### Assinatura dos avisos (resumo)
 
@@ -61,14 +100,19 @@ arquivo que só SYSTEM e Administradores leem; o programa relê o arquivo quando
 ## Como compilar
 
 No GitHub: **Actions → "RemoteHub - build Windows x64" → Run workflow**, com o número do build (`N` em
-`1.5.3-remotehub.N`). Saída (artefato da execução, 30 dias):
+`1.5.3-remotehub.N`) e a **variante** (`maquina`, padrão, ou `tecnico`). Saída (artefato da execução, 30 dias):
 
-- `rustdesk-1.5.3-remotehub.N-windows-x86_64.zip`: a pasta compilada (`rustdesk.exe`, DLLs, `BUILD-REMOTEHUB.txt`);
-- `BUILD.txt`: commit, versões e link da execução;
-- `conteudo.sha256`: SHA-256 do `rustdesk.exe` e das DLLs;
+- `rustdesk-1.5.3-remotehub.N-windows-x86_64.zip` (máquina) ou `remotehub-tecnico-1.5.3-remotehub.N-windows-x86_64.zip`
+  (técnico): a pasta compilada (`rustdesk.exe` ou `RemoteHub.exe`, DLLs, `BUILD-REMOTEHUB.txt`);
+- `BUILD.txt`: commit, variante, versões e link da execução;
+- `conteudo.sha256`: SHA-256 do executável e das DLLs;
 - `SHA256SUMS`.
 
-O binário sai **sem assinatura de código**. A assinatura (Authenticode do `rustdesk.exe` e das DLLs) é feita fora do
+Na variante `tecnico` o workflow copia antes da compilação o ícone e o logo de `remotehub/tecnico/` para
+`flutter/windows/runner/resources/app_icon.ico`, `flutter/assets/{icon.ico,icon.svg,logo.png}` e troca nome e descrição
+no `Runner.rc`. Cada variante tem o seu cache do Rust.
+
+O binário sai **sem assinatura de código**. A assinatura (Authenticode do executável e das DLLs) é feita fora do
 GitHub, no PC do responsável. Nenhum segredo fica no repositório nem no workflow.
 
 Localmente (Windows, mesmo ambiente do upstream: Rust 1.75, Flutter 3.24.5, LLVM 15, vcpkg `x64-windows-static`):
@@ -77,6 +121,9 @@ Localmente (Windows, mesmo ambiente do upstream: Rust 1.75, Flutter 3.24.5, LLVM
 python3 build.py --portable --flutter --skip-portable-pack --hwcodec --vram
 cargo test --locked --release --lib --features "$(python3 build.py --portable --flutter --skip-portable-pack --hwcodec --vram --print-features)" -- remotehub::
 ```
+
+App do técnico: as mesmas linhas com `REMOTEHUB_VARIANTE=tecnico` no ambiente (e os arquivos de marca copiados como no
+workflow).
 
 ## Atualizar para uma versão nova do RustDesk
 
