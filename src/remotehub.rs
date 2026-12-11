@@ -263,7 +263,10 @@ fn comeca_com(s: &str, prefixo: &str) -> bool {
 
 /// Chaves públicas Ed25519 (base64, 32 bytes) aceitas: a atual e, na troca, a próxima. São as
 /// mostradas por deploy/configurar-link.sh no srv03. Vazia = nenhum link de sessão/vínculo abre.
-pub const CHAVES_LINK: &[&str] = &[];
+pub const CHAVES_LINK: &[&str] = &[
+    // gerada no srv03 em 11/12/2026 (deploy/configurar-link.sh)
+    "Z4Il6BY6RRj/LEmfTDiWE6TCcAs8aHBSJCiJt/RcdHo=",
+];
 const PREFIXO_LINK: &str = "RemoteHub-link-v1";
 /// Folga para o relógio do PC do técnico.
 const FOLGA_RELOGIO_S: u64 = 300;
@@ -960,6 +963,12 @@ mod tests {
         // o build sai sem chave até o dono gerar a dele: nada abre
         assert_eq!(ler_link_tecnico(SESSAO_VETOR).is_some(), CHAVES_LINK.contains(&PUB_VETOR));
         assert!(!CHAVES_LINK.contains(&PUB_VETOR), "a chave do vetor de teste nunca vai para o build");
+        assert!((1..=2).contains(&CHAVES_LINK.len()), "uma ou duas chaves (atual e próxima)");
+        for c in CHAVES_LINK {
+            use hbb_common::base64::{engine::general_purpose, Engine as _};
+            let b = general_purpose::STANDARD.decode(c).expect("chave em base64");
+            assert!(hbb_common::sodiumoxide::crypto::sign::PublicKey::from_slice(&b).is_some(), "{}", c);
+        }
     }
 
     #[test]
