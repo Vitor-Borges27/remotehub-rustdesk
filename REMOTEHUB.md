@@ -50,7 +50,7 @@ Não remova nem enfraqueça essas travas.
 | `REMOTEHUB.md` (novo) | este arquivo. |
 | `src/platform/windows.rs` | `get_license_from_exe_name` sempre recusa (11/12/2026): o nome do executável (`rustdesk-host=…,key=…,api=….exe`) e a variável `RUSTDESK_APPNAME` não trocam mais servidor, chave nem api-server (passavam por cima do OVERWRITE). Vale para as duas variantes. |
 | `src/core_main.rs` | só no app do técnico: confere os argumentos (`remotehub::args_tecnico_aceitos`) antes de tudo. |
-| `flutter/lib/remotehub/tecnico.dart` (novo), `flutter/lib/common.dart`, `flutter/lib/desktop/pages/connection_page.dart`, `flutter/lib/desktop/pages/desktop_setting_page.dart` | só no app do técnico: filtro dos links, tela inicial sem campo de ID, diálogo "Vincular este computador", aviso AGPL no "Sobre". |
+| `flutter/lib/remotehub/tecnico.dart` (novo), `flutter/lib/desktop/pages/desktop_home_page.dart` (só um `if (isRemoteHubTecnico)` no início do `build`: tela inicial própria), `flutter/lib/common.dart`, `flutter/lib/desktop/pages/connection_page.dart`, `flutter/lib/desktop/pages/desktop_setting_page.dart` | só no app do técnico: filtro dos links, tela inicial sem campo de ID, diálogo "Vincular este computador", aviso AGPL no "Sobre". |
 | `remotehub/tecnico/` (novo) | ícone (`app_icon.ico`), logo (`logo.png`) e `icon.svg` do app do técnico, copiados pelo workflow só na variante `tecnico`. |
 
 **Não mudou** (máquina controlada): `APP_NAME` continua "RustDesk" (dele dependem a pasta de configuração, o ID da
@@ -70,6 +70,15 @@ O técnico passa a usar o app **RemoteHub** em vez do RustDesk de prateleira. Me
 | Servidor e WebSocket travados | OVERWRITE: os quatro do servidor (iguais aos da máquina) + `allow-websocket = Y`, `websocket-port = 21120` | contorna o rustdesk/rustdesk#16691; o técnico não configura nada |
 | ID próprio | sorteado uma vez em 1.000.000.000–1.999.999.999 | o ID automático do upstream vem do MAC (≤ 536.870.911) e seria igual ao do RustDesk oficial e ao da máquina controlada no mesmo PC |
 | Tela | `remotehub-tecnico = Y` e `hide-server/websocket/security-settings`, `hide-stop-service` (BUILTIN) | lado direito da tela inicial troca o campo de ID, recentes, favoritos e catálogo por "As sessões são abertas pelo painel" + "Vincular este computador" |
+
+**Tela inicial** (`RemoteHubTelaInicial` em `tecnico.dart`, design em `docs/design/app-tecnico-tela-inicial.html` do RemoteHub): barra lateral
+tinta `#141629` (logo + nome; Início, Abrir o painel, Configurações, Sobre; quadro "Rodando sem instalar." + Instalar só quando não
+instalado; situação "Pronto para atender" com a conta, ou "Não vinculado"; versão) e área clara com o ID do computador
+("Copiar ID") e, conforme o caso, "Vincular à sua conta" (campo XXXX-XXXX + Vincular, mesma chamada do diálogo:
+`remoteHubVincularComCodigo`) ou "Vínculo" (Conta; "Desvincular" abre o diálogo de sair da conta). "Vinculado em" não aparece
+(o app não guarda a data). "Abrir o painel" usa o api-server travado sem o `/rd` final (`remoteHubUrlPainel`). O crédito ao
+RustDesk e o aviso AGPL ficam em Sobre. Só no app do técnico: a tela da máquina controlada não muda. `RemoteHubPainelTecnico` (lado
+direito antigo, ainda ligado em `connection_page.dart`) deixou de ser exibida.
 
 **Links aceitos** (o resto é recusado no `core_main`, antes da tela e antes de repassar para a janela aberta, e de novo
 em `remoteHubLinkToCmdArgs`):
