@@ -252,9 +252,103 @@ fn comeca_com(s: &str, prefixo: &str) -> bool {
         .map_or(false, |p| p.eq_ignore_ascii_case(prefixo.as_bytes()))
 }
 
-/// Lê um link do app do técnico. None para qualquer coisa fora dos formatos aceitos. A senha não é
-/// devolvida: só conferida (quem a lê é a tela, do mesmo link).
+// ─── assinatura dos links (protocolo v1, docs/a2-link-assinado.md no RemoteHub) ────────────────
+//
+// O Windows deixa QUALQUER página abrir `remotehub://`. Por isso sessão e vínculo só valem com a
+// assinatura Ed25519 da API (api/src/utils/linkApp.js), feita no clique do painel:
+//   sessão:  RemoteHub-link-v1\nsessao\n<id>\n<sha256 hex da senha decodificada>\n<exp>\n<nonce>
+//   vínculo: RemoteHub-link-v1\nparear\n<código XXXX-XXXX>\n<exp>\n<nonce>
+// O único portão é o core_main (args_tecnico_aceitos): no Windows o runner chama o core antes de
+// repassar o link para a janela já aberta, então todo link passa por aqui.
+
+/// Chaves públicas Ed25519 (base64, 32 bytes) aceitas: a atual e, na troca, a próxima. São as
+/// mostradas por deploy/configurar-link.sh no srv03. Vazia = nenhum link de sessão/vínculo abre.
+pub const CHAVES_LINK: &[&str] = &[];
+const PREFIXO_LINK: &str = "RemoteHub-link-v1";
+/// Folga para o relógio do PC do técnico.
+const FOLGA_RELOGIO_S: u64 = 300;
+/// Validade máxima que a API dá (vínculo: 5 min; sessão: 60 s).
+const VALIDADE_MAX_S: u64 = 600;
+
+fn agora_s() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Valores dos parâmetros pedidos, exatamente estes (nem um a mais, nem a menos), em qualquer ordem.
+fn exatamente<'a>(params: &[(&'a str, &'a str)], nomes: &[&str]) -> Option<Vec<&'a str>> {
+    if params.len() != nomes.len() {
+        return None;
+    }
+    nomes
+        .iter()
+        .map(|n| params.iter().find(|(k, _)| k == n).map(|(_, v)| *v))
+        .collect()
+}
+
+/// `%XX` → bytes (só depois de `percent_valido`).
+fn percent_decodificar(s: &str) -> Vec<u8> {
+    let b = s.as_bytes();
+    let mut v = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let h = std::str::from_utf8(&b[i + 1..i + 3]).ok();
+            if let Some(x) = h.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                v.push(x);
+                i += 3;
+                continue;
+            }
+        }
+        v.push(b[i]);
+        i += 1;
+    }
+    v
+}
+
+/// Confere validade (relógio do PC) e assinatura contra as chaves dadas.
+fn assinatura_confere(msg: &str, exp: &str, nonce: &str, sig: &str, chaves: &[&str], agora: u64) -> bool {
+    use hbb_common::base64::{engine::general_purpose, Engine as _};
+    use hbb_common::sodiumoxide::crypto::sign;
+    if exp.is_empty() || exp.len() > 12 || !exp.bytes().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let Ok(exp) = exp.parse::<u64>() else { return false };
+    if agora > exp + FOLGA_RELOGIO_S || exp > agora + VALIDADE_MAX_S + FOLGA_RELOGIO_S {
+        return false;
+    }
+    if nonce.len() != 32 || !nonce.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+        return false;
+    }
+    let Ok(sig) = general_purpose::URL_SAFE_NO_PAD.decode(sig) else { return false };
+    if sig.len() != 64 {
+        return false;
+    }
+    let mut assinado = sig;
+    assinado.extend_from_slice(msg.as_bytes());
+    chaves.iter().any(|c| {
+        general_purpose::STANDARD
+            .decode(c)
+            .ok()
+            .and_then(|b| sign::PublicKey::from_slice(&b))
+            .map_or(false, |pk| sign::verify(&assinado, &pk).is_ok())
+    })
+}
+
+/// Lê um link do app do técnico. None para qualquer coisa fora dos formatos aceitos ou sem a
+/// assinatura da API. A senha não é devolvida: só conferida (quem a lê é a tela, do mesmo link).
 pub fn ler_link_tecnico(link: &str) -> Option<LinkTecnico> {
+    let r = ler_link_tecnico_com(link, CHAVES_LINK, agora_s());
+    if r.is_none() && comeca_com(link, &format!("{}:", ESQUEMA_TECNICO)) {
+        // só o fato; nunca o link (tem a senha)
+        log::warn!("RemoteHub: link recusado (formato ou assinatura)");
+    }
+    r
+}
+
+fn ler_link_tecnico_com(link: &str, chaves: &[&str], agora: u64) -> Option<LinkTecnico> {
     let prefixo = format!("{}://", ESQUEMA_TECNICO);
     if !comeca_com(link, &prefixo) {
         return None;
@@ -278,19 +372,26 @@ pub fn ler_link_tecnico(link: &str) -> Option<LinkTecnico> {
     let alvo = alvo.strip_suffix('/').unwrap_or(alvo);
     let params = parametros(consulta?)?;
     if alvo == "parear" {
-        let [("codigo", codigo)] = params.as_slice() else {
+        let v = exatamente(&params, &["codigo", "exp", "n", "sig"])?;
+        let codigo = codigo_pareamento(v[0])?;
+        let msg = [PREFIXO_LINK, "parear", &codigo, v[1], v[2]].join("\n");
+        if !assinatura_confere(&msg, v[1], v[2], v[3], chaves, agora) {
             return None;
-        };
-        return codigo_pareamento(codigo).map(|codigo| LinkTecnico::Parear { codigo });
+        }
+        return Some(LinkTecnico::Parear { codigo });
     }
     // ID do catálogo do RemoteHub: só dígitos, 6 a 15 (igual ao maquinasController da API).
     if !(6..=15).contains(&alvo.len()) || !alvo.bytes().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    let [("password", senha)] = params.as_slice() else {
-        return None;
-    };
+    let v = exatamente(&params, &["password", "exp", "n", "sig"])?;
+    let senha = v[0];
     if senha.is_empty() || senha.len() > SENHA_CODIFICADA_MAX || !percent_valido(senha) {
+        return None;
+    }
+    let hash = hex_minusculo(&Sha256::digest(percent_decodificar(senha)));
+    let msg = [PREFIXO_LINK, "sessao", alvo, &hash, v[1], v[2]].join("\n");
+    if !assinatura_confere(&msg, v[1], v[2], v[3], chaves, agora) {
         return None;
     }
     Some(LinkTecnico::Conectar {
@@ -760,24 +861,105 @@ mod tests {
         }
     }
 
+    // ─── links assinados: mesmo vetor de api/test/linkApp.test.js (RemoteHub) ──────────────────
+    const PUB_VETOR: &str = "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=";
+    const NONCE_VETOR: &str = "00112233445566778899aabbccddeeff";
+    const AGORA: u64 = 1765300000;
+    const SESSAO_VETOR: &str = "remotehub://123456789?password=SenhaEmpresaForte-2026&exp=1765300060&n=00112233445566778899aabbccddeeff&sig=51LYjwdRZkQPTLG93jU3hEJse1Riy2Qtu0y1HOc0-BzqPmAwKYbtwP56Ooe1ncZdgW8avlIKwhF3BRval8MpDA";
+    const PAREAR_VETOR: &str = "remotehub://parear?codigo=ABCD-EFGH&exp=1765300300&n=00112233445566778899aabbccddeeff&sig=SFEFEi3BJr7Oa_g7ulhXKh0js1Dhx1xIGFGmrg7na6lIzWC2pYsCRzsYiTsP6NkhYPY7rL-sCBdlpzoYZJIvBw";
+
+    fn ler(link: &str) -> Option<LinkTecnico> {
+        ler_link_tecnico_com(link, &[PUB_VETOR], AGORA)
+    }
+
+    /// Assina como a API (semente 00..1f): `sessao` com a senha codificada, ou `parear`.
+    fn assinar_link(tipo: &str, alvo: &str, valor: &str, exp: u64) -> String {
+        use hbb_common::base64::{engine::general_purpose, Engine as _};
+        use hbb_common::sodiumoxide::crypto::sign;
+        let semente: Vec<u8> = (0u8..32).collect();
+        let (_, sk) = sign::keypair_from_seed(&sign::Seed::from_slice(&semente).unwrap());
+        let msg = if tipo == "sessao" {
+            let hash = hex_minusculo(&Sha256::digest(percent_decodificar(valor)));
+            [PREFIXO_LINK, "sessao", alvo, &hash, &exp.to_string(), NONCE_VETOR].join("\n")
+        } else {
+            [PREFIXO_LINK, "parear", valor, &exp.to_string(), NONCE_VETOR].join("\n")
+        };
+        let assinado = sign::sign(msg.as_bytes(), &sk);
+        let sig = general_purpose::URL_SAFE_NO_PAD.encode(&assinado[..64]);
+        if tipo == "sessao" {
+            format!("remotehub://{}?password={}&exp={}&n={}&sig={}", alvo, valor, exp, NONCE_VETOR, sig)
+        } else {
+            format!("remotehub://parear?codigo={}&exp={}&n={}&sig={}", valor, exp, NONCE_VETOR, sig)
+        }
+    }
+
+    #[test]
+    fn vetor_dos_links() {
+        // a semente 00..1f gera a pública do vetor, e o assinador do teste bate com a API
+        assert_eq!(assinar_link("sessao", "123456789", "SenhaEmpresaForte-2026", AGORA + 60), SESSAO_VETOR);
+        assert_eq!(assinar_link("parear", "", "ABCD-EFGH", AGORA + 300), PAREAR_VETOR);
+        assert_eq!(ler(SESSAO_VETOR), Some(LinkTecnico::Conectar { id: "123456789".into() }));
+        assert_eq!(ler(PAREAR_VETOR), Some(LinkTecnico::Parear { codigo: "ABCD-EFGH".into() }));
+        // ordem dos parâmetros não importa
+        let trocado = SESSAO_VETOR.replace("password=SenhaEmpresaForte-2026&exp=1765300060", "exp=1765300060&password=SenhaEmpresaForte-2026");
+        assert!(ler(&trocado).is_some());
+    }
+
     #[test]
     fn links_aceitos() {
         use LinkTecnico::*;
         let conectar = |id: &str| Some(Conectar { id: id.to_owned() });
+        let s = |id: &str, senha: &str| assinar_link("sessao", id, senha, AGORA + 60);
         for (link, esperado) in [
-            ("remotehub://123456789?password=abc", conectar("123456789")),
-            ("remotehub://123456789/?password=abc", conectar("123456789")),
-            ("REMOTEHUB://123456789?password=abc", conectar("123456789")),
-            ("remotehub://1234567890?password=Senha%40Forte%2B1", conectar("1234567890")),
-            ("remotehub://123456?password=x", conectar("123456")),
-            ("remotehub://123456789012345?password=x", conectar("123456789012345")),
-            ("remotehub://parear?codigo=ABCD-EF23", Some(Parear { codigo: "ABCD-EF23".into() })),
-            ("remotehub://parear/?codigo=abcdef23", Some(Parear { codigo: "ABCD-EF23".into() })),
-            ("remotehub://", Some(Abrir)),
-            ("remotehub:///", Some(Abrir)),
+            (s("123456789", "abc"), conectar("123456789")),
+            (s("123456789", "abc").replacen("789?", "789/?", 1), conectar("123456789")),
+            (s("123456789", "abc").replacen("remotehub", "REMOTEHUB", 1), conectar("123456789")),
+            (s("1234567890", "Senha%40Forte%2B1"), conectar("1234567890")),
+            (s("123456", "x"), conectar("123456")),
+            (s("123456789012345", "x"), conectar("123456789012345")),
+            (assinar_link("parear", "", "ABCD-EF23", AGORA + 300), Some(Parear { codigo: "ABCD-EF23".into() })),
+            ("remotehub://".to_owned(), Some(Abrir)),
+            ("remotehub:///".to_owned(), Some(Abrir)),
         ] {
-            assert_eq!(ler_link_tecnico(link), esperado, "{}", link);
+            assert_eq!(ler(&link), esperado, "{}", link);
         }
+        // relógio do PC com folga de 5 min para os dois lados
+        let l = s("123456789", "abc");
+        assert!(ler_link_tecnico_com(&l, &[PUB_VETOR], AGORA + 60 + 300).is_some());
+        assert!(ler_link_tecnico_com(&l, &[PUB_VETOR], AGORA - 300).is_some());
+        // duas chaves (troca): vale com qualquer uma
+        let outra = "KXo/KjNkdyfDwtfHkm17HPf2adaLtNTDPCaP60Zg+L8=";
+        assert!(ler_link_tecnico_com(&l, &[outra, PUB_VETOR], AGORA).is_some());
+    }
+
+    #[test]
+    fn links_sem_assinatura_valida_recusados() {
+        let ok = assinar_link("sessao", "123456789", "abc", AGORA + 60);
+        let outra = "KXo/KjNkdyfDwtfHkm17HPf2adaLtNTDPCaP60Zg+L8=";
+        for (link, quando, chaves, porque) in [
+            ("remotehub://123456789?password=abc".to_owned(), AGORA, vec![PUB_VETOR], "sem assinatura (formato antigo)"),
+            ("remotehub://parear?codigo=ABCD-EF23".to_owned(), AGORA, vec![PUB_VETOR], "vínculo sem assinatura"),
+            (ok.clone(), AGORA, vec![outra], "chave desconhecida"),
+            (ok.clone(), AGORA, vec![], "nenhuma chave no build"),
+            (ok.clone(), AGORA + 60 + 301, vec![PUB_VETOR], "vencido"),
+            (assinar_link("sessao", "123456789", "abc", AGORA + 2000), AGORA, vec![PUB_VETOR], "validade longa demais"),
+            (ok.replacen("password=abc", "password=abd", 1), AGORA, vec![PUB_VETOR], "senha trocada"),
+            (ok.replacen("123456789?", "123456780?", 1), AGORA, vec![PUB_VETOR], "outra máquina"),
+            (ok.replacen("exp=1765300060", "exp=1765300061", 1), AGORA, vec![PUB_VETOR], "validade mexida"),
+            (ok.replacen(NONCE_VETOR, "ffeeddccbbaa99887766554433221100", 1), AGORA, vec![PUB_VETOR], "nonce trocado"),
+            (ok.replacen("&sig=", "&sig=A", 1), AGORA, vec![PUB_VETOR], "assinatura com tamanho errado"),
+            (ok.clone() + "&key=AAAA", AGORA, vec![PUB_VETOR], "parâmetro a mais, mesmo assinado"),
+            (ok.clone() + "&relay=true", AGORA, vec![PUB_VETOR], "relay, mesmo assinado"),
+            (ok.replacen("123456789?", "123456789@outro.exemplo.com?", 1), AGORA, vec![PUB_VETOR], "outro servidor"),
+            // assinatura de vínculo usada como sessão (mesmos campos)
+            (PAREAR_VETOR.replacen("parear?codigo=ABCD-EFGH", "123456789?password=ABCD-EFGH", 1), AGORA, vec![PUB_VETOR], "vínculo como sessão"),
+            (assinar_link("parear", "", "ABCD-EF23", AGORA + 300).replacen("ABCD-EF23", "ABCD-EF24", 1), AGORA, vec![PUB_VETOR], "código trocado"),
+        ] {
+            assert_eq!(ler_link_tecnico_com(&link, &chaves, quando), None, "{}: {}", porque, link);
+        }
+        // o build sai sem chave até o dono gerar a dele: nada abre
+        assert_eq!(ler_link_tecnico(SESSAO_VETOR).is_some(), CHAVES_LINK.contains(&PUB_VETOR));
+        assert!(!CHAVES_LINK.contains(&PUB_VETOR), "a chave do vetor de teste nunca vai para o build");
     }
 
     #[test]
@@ -787,17 +969,10 @@ mod tests {
             "rustdesk://123456789?password=abc",
             "remotehub:123456789?password=abc",
             "remotehubx://123456789?password=abc",
-            // sem senha, senha vazia, senha com codificação quebrada ou grande demais
             "remotehub://123456789",
             "remotehub://123456789?password=",
             "remotehub://123456789?password=a%2",
             "remotehub://123456789?password=a%zz",
-            // outro servidor, chave, relay, aprovação, parâmetro repetido ou desconhecido
-            "remotehub://123456789@outro.exemplo.com?password=abc",
-            "remotehub://123456789/r@outro.exemplo.com?password=abc",
-            "remotehub://123456789?password=abc&key=AAAA",
-            "remotehub://123456789?password=abc&relay=true",
-            "remotehub://123456789?password=abc&request-approval=true",
             "remotehub://123456789?password=abc&password=def",
             "remotehub://123456789?PASSWORD=abc",
             "remotehub://123456789?password=abc#x",
@@ -805,12 +980,10 @@ mod tests {
             "remotehub://123456789?password=a b",
             "remotehub://123456789?password=a\"b",
             "remotehub://123456789:21116?password=abc",
-            // ID fora do formato do catálogo
             "remotehub://12345?password=abc",
             "remotehub://1234567890123456?password=abc",
             "remotehub://12345678a?password=abc",
             "remotehub://123456789//?password=abc",
-            // outros tipos de conexão do upstream
             "remotehub://connect/123456789?password=abc",
             "remotehub://file-transfer/123456789?password=abc",
             "remotehub://terminal/123456789?password=abc",
@@ -821,25 +994,24 @@ mod tests {
             "remotehub://connection/new/123456789?password=abc",
             "remotehub://config/abc",
             "remotehub://password/abc",
-            // pareamento fora do formato
             "remotehub://parear",
             "remotehub://parear?codigo=",
             "remotehub://parear?codigo=ABCD-EF2",
-            "remotehub://parear?codigo=ABCD-EF234",
             "remotehub://parear?codigo=ABCDEF0I",
-            "remotehub://parear?codigo=ABCD_EF23",
-            "remotehub://parear?codigo=ABCD-EF23&password=x",
-            "remotehub://parear?codigo=ABCD-EF23&codigo=ABCD-EF23",
-            // fora de ASCII (não pode quebrar a leitura)
             "remotehub://123456789?password=á",
             "remotehubé",
         ] {
-            assert_eq!(ler_link_tecnico(link), None, "{}", link);
+            assert_eq!(ler(link), None, "{}", link);
         }
-        let grande = format!("remotehub://123456789?password={}", "a".repeat(SENHA_CODIFICADA_MAX + 1));
-        assert_eq!(ler_link_tecnico(&grande), None);
-        let no_limite = format!("remotehub://123456789?password={}", "a".repeat(SENHA_CODIFICADA_MAX));
-        assert!(ler_link_tecnico(&no_limite).is_some());
+        // formatos errados mesmo com a assinatura certa para os valores
+        for (id, senha) in [("12345", "abc"), ("1234567890123456", "abc"), ("12345678a", "abc")] {
+            assert_eq!(ler(&assinar_link("sessao", id, senha, AGORA + 60)), None, "{}", id);
+        }
+        assert_eq!(ler(&assinar_link("parear", "", "ABCDEF0I", AGORA + 300)), None);
+        let grande = "a".repeat(SENHA_CODIFICADA_MAX + 1);
+        assert_eq!(ler(&assinar_link("sessao", "123456789", &grande, AGORA + 60)), None);
+        let no_limite = "a".repeat(SENHA_CODIFICADA_MAX);
+        assert!(ler(&assinar_link("sessao", "123456789", &no_limite, AGORA + 60)).is_some());
     }
 
     #[test]
@@ -848,15 +1020,15 @@ mod tests {
         assert!(args_tecnico_aceitos(&a(&[])));
         assert!(args_tecnico_aceitos(&a(&["--install"])));
         assert!(args_tecnico_aceitos(&a(&["--cm"])));
-        assert!(args_tecnico_aceitos(&a(&["remotehub://123456789?password=abc"])));
-        assert!(args_tecnico_aceitos(&a(&["remotehub://parear?codigo=ABCD-EF23"])));
-        // conexão por ID pela linha de comando
+        assert!(args_tecnico_aceitos(&a(&["remotehub://"])));
+        // sem chave no build (e sem assinatura), link de sessão/vínculo não passa do core_main
+        assert!(!args_tecnico_aceitos(&a(&["remotehub://123456789?password=abc"])));
+        assert!(!args_tecnico_aceitos(&a(&["remotehub://parear?codigo=ABCD-EF23"])));
         for flag in ARGS_CONEXAO {
             assert!(!args_tecnico_aceitos(&a(&[*flag, "123456789"])), "{}", flag);
         }
-        // link inválido, ou junto de outro argumento (injeção)
         assert!(!args_tecnico_aceitos(&a(&["remotehub://123456789?password=abc&key=x"])));
-        assert!(!args_tecnico_aceitos(&a(&["remotehub://123456789?password=abc", "--uninstall"])));
+        assert!(!args_tecnico_aceitos(&a(&["remotehub://", "--uninstall"])));
         assert!(!args_tecnico_aceitos(&a(&["--uninstall", "remotehub://"])));
         assert!(!args_tecnico_aceitos(&a(&["RemoteHub:abc"])));
         assert!(!args_tecnico_aceitos(&a(&["é", "remotehub://"])));

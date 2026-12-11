@@ -4,7 +4,7 @@
 // Só vale no build com REMOTEHUB_VARIANTE=tecnico (src/remotehub.rs liga a opção embutida
 // `remotehub-tecnico`). No build da máquina controlada nada daqui é usado.
 //
-// - Links: só `remotehub://<id>?password=…`, `remotehub://parear?codigo=XXXX-XXXX` e
+// - Links (assinados pela API: exp, n, sig): só `remotehub://<id>?password=…`, `remotehub://parear?codigo=XXXX-XXXX` e
 //   `remotehub://`. O core_main (Rust) já recusa o resto antes de a tela abrir; aqui a mesma regra
 //   de novo, porque o link também chega pela IPC e pela janela já aberta.
 // - Tela inicial sem campo de ID, sem recentes, favoritos nem catálogo: a sessão só nasce no painel.
@@ -55,6 +55,12 @@ String? remoteHubCodigoPareamento(String s) {
   return '${limpo.substring(0, 4)}-${limpo.substring(4)}';
 }
 
+/// Exatamente estes parâmetros, uma vez cada. A ASSINATURA (exp, n, sig) é conferida no Rust
+/// (src/remotehub.rs, `ler_link_tecnico`), no core_main, antes de o link chegar aqui: no Windows o
+/// runner chama o core antes de repassar o link à janela aberta. Aqui só a forma, de novo.
+bool _soEstes(Map<String, List<String>> q, List<String> nomes) =>
+    q.length == nomes.length && nomes.every((n) => q[n]?.length == 1);
+
 String? _ultimoCodigo;
 DateTime? _ultimoCodigoEm;
 
@@ -78,7 +84,7 @@ List<String>? remoteHubLinkToCmdArgs(Uri uri) {
     if (!(caminho.isEmpty || caminho == '/')) return null;
     final q = uri.queryParametersAll;
     if (alvo == 'parear') {
-      if (q.length != 1 || q['codigo']?.length != 1) return null;
+      if (!_soEstes(q, const ['codigo', 'exp', 'n', 'sig'])) return null;
       final codigo = remoteHubCodigoPareamento(q['codigo']!.first);
       if (codigo == null) return null;
       // Na partida o mesmo link chega duas vezes (link inicial e argumentos): um diálogo só.
@@ -97,7 +103,7 @@ List<String>? remoteHubLinkToCmdArgs(Uri uri) {
       return null;
     }
     if (!_kIdCatalogo.hasMatch(alvo)) return null;
-    if (q.length != 1 || q['password']?.length != 1) return null;
+    if (!_soEstes(q, const ['password', 'exp', 'n', 'sig'])) return null;
     final senha = q['password']!.first;
     if (senha.isEmpty || senha.length > 128) return null;
     return ['--connect', alvo, '--password', senha];

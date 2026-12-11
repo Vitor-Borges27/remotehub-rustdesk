@@ -74,10 +74,16 @@ O técnico passa a usar o app **RemoteHub** em vez do RustDesk de prateleira. Me
 **Links aceitos** (o resto é recusado no `core_main`, antes da tela e antes de repassar para a janela aberta, e de novo
 em `remoteHubLinkToCmdArgs`):
 
-- `remotehub://<id>?password=<senha com encodeURIComponent>`: ID só com 6 a 15 dígitos, só o parâmetro `password`;
-- `remotehub://parear?codigo=XXXX-XXXX`: abre o diálogo "Vincular este computador" com o código preenchido; o técnico
+- `remotehub://<id>?password=<senha com encodeURIComponent>&exp=…&n=…&sig=…`: ID só com 6 a 15 dígitos, só esses
+  quatro parâmetros;
+- `remotehub://parear?codigo=XXXX-XXXX&exp=…&n=…&sig=…`: abre o diálogo "Vincular este computador" com o código preenchido; o técnico
   confirma e o app chama `/api/login` com o código no campo senha (o mesmo pareamento de hoje);
 - `remotehub://`: só traz a janela.
+
+**Assinatura** (sessão e vínculo): Ed25519 da API do RemoteHub, feita no clique do painel (protocolo em
+`docs/a2-link-assinado.md` do RemoteHub). Conferida em `ler_link_tecnico` (`src/remotehub.rs`) contra `CHAVES_LINK`
+(até duas: a atual e a próxima), com validade pelo relógio do PC (folga de 5 min). `CHAVES_LINK` vazia = nenhum link
+de sessão ou vínculo abre: a pública é a mostrada por `deploy/configurar-link.sh` no srv03.
 
 Recusados: `id@servidor`, `/r@servidor`, `key`, `relay`, `request-approval`, parâmetro repetido ou desconhecido,
 `connect/`, `file-transfer/`, `terminal/`, `port-forward/`, `rdp/`, `view-camera/`, `config/`, `password/`, link junto de
