@@ -284,6 +284,16 @@ const Color _kTextoSec = Color(0xFF555A78);
 
 const List<FontFeature> _kNumerosTabulares = [FontFeature.tabularFigures()];
 
+/// Cores e números tabulares para as outras telas do app do técnico (Sobre, Configurações).
+const Color kRhTinta = _kTinta;
+const Color kRhTintaHover = _kTintaHover;
+const Color kRhTintaTexto = _kTintaTexto;
+const Color kRhRoxo = _kRoxo;
+const Color kRhLinha = _kLinha;
+const Color kRhTexto = _kTexto;
+const Color kRhTextoSec = _kTextoSec;
+const List<FontFeature> kRhNumerosTabulares = _kNumerosTabulares;
+
 /// `184302557` → `184 302 557`. Sem dígitos (ID ainda não carregado): devolve como veio.
 String remoteHubIdAgrupado(String bruto) {
   final d = bruto.replaceAll(RegExp(r'[^0-9]'), '');

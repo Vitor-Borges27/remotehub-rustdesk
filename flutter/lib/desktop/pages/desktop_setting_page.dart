@@ -27,6 +27,7 @@ import 'package:url_launcher/url_launcher_string.dart';
 
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/login.dart';
+import '../../remotehub/sobre.dart'; // RemoteHub
 import '../../remotehub/tecnico.dart'; // RemoteHub
 
 const double _kTabWidth = 200;
@@ -76,8 +77,10 @@ class DesktopSettingPage extends StatefulWidget {
         bind.mainGetBuildinOption(key: kOptionHideNetworkSetting) != 'Y')
       SettingsTabKey.network,
     if (!bind.isIncomingOnly()) SettingsTabKey.display,
-    if (!bind.isDisableAccount()) SettingsTabKey.account,
-    if (isWindows &&
+    // RemoteHub: no app do técnico não há conta (vínculo pelo código) nem impressora.
+    if (!isRemoteHubTecnico && !bind.isDisableAccount()) SettingsTabKey.account,
+    if (!isRemoteHubTecnico &&
+        isWindows &&
         !bind.isDisableSettings() &&
         bind.mainGetBuildinOption(key: kOptionHideRemotePrinterSetting) != 'Y')
       SettingsTabKey.printer,
@@ -283,14 +286,19 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
         children: <Widget>[
           SizedBox(
             width: _kTabWidth,
-            child: Column(
-              children: [
-                _header(context),
-                Flexible(child: _listView(tabs: _settingTabs())),
-              ],
+            // RemoteHub: barra lateral na tinta do app do técnico.
+            child: Container(
+              color: isRemoteHubTecnico ? kRhTinta : null,
+              child: Column(
+                children: [
+                  _header(context),
+                  Flexible(child: _listView(tabs: _settingTabs())),
+                ],
+              ),
             ),
           ),
-          const VerticalDivider(width: 1),
+          VerticalDivider(
+              width: 1, color: isRemoteHubTecnico ? kRhLinha : null),
           Expanded(
             child: Container(
               color: Theme.of(context).scaffoldBackgroundColor,
@@ -307,6 +315,22 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   }
 
   Widget _header(BuildContext context) {
+    if (isRemoteHubTecnico) {
+      return const SizedBox(
+        height: 62,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: EdgeInsets.only(left: 18),
+            child: Text('Configurações',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600)),
+          ),
+        ),
+      );
+    }
     final settingsText = Text(
       translate('Settings'),
       textAlign: TextAlign.left,
@@ -353,7 +377,61 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
     );
   }
 
+  // RemoteHub: item da barra lateral no visual da tela inicial do app do técnico.
+  static const Map<SettingsTabKey, String> _rhRotulos = {
+    SettingsTabKey.general: 'Geral',
+    SettingsTabKey.safety: 'Segurança',
+    SettingsTabKey.network: 'Rede',
+    SettingsTabKey.display: 'Exibição',
+    SettingsTabKey.account: 'Conta',
+    SettingsTabKey.printer: 'Impressora',
+    SettingsTabKey.about: 'Sobre',
+  };
+
+  Widget _listItemRemoteHub({required _TabInfo tab}) {
+    return Obx(() {
+      final selected = tab.key == selectedTab.value;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            hoverColor: selected ? Colors.transparent : kRhTintaHover,
+            onTap: () {
+              if (selectedTab.value != tab.key) {
+                int index = DesktopSettingPage.tabKeys.indexOf(tab.key);
+                if (index == -1) {
+                  return;
+                }
+                controller.jumpToPage(index);
+              }
+              selectedTab.value = tab.key;
+            },
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                  color: selected ? kRhRoxo : Colors.transparent,
+                  borderRadius: BorderRadius.circular(6)),
+              child: Row(children: [
+                Icon(selected ? tab.selected : tab.unselected,
+                    size: 18, color: selected ? Colors.white : kRhTintaTexto),
+                const SizedBox(width: 10),
+                Text(_rhRotulos[tab.key] ?? tab.label,
+                    style: TextStyle(
+                        color: selected ? Colors.white : kRhTintaTexto,
+                        fontSize: 13)),
+              ]),
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
   Widget _listItem({required _TabInfo tab}) {
+    if (isRemoteHubTecnico) return _listItemRemoteHub(tab: tab);
     return Obx(() {
       bool selected = tab.key == selectedTab.value;
       return SizedBox(
@@ -2573,6 +2651,8 @@ class _About extends StatefulWidget {
 class _AboutState extends State<_About> {
   @override
   Widget build(BuildContext context) {
+    // RemoteHub: "Sobre" próprio do app do técnico (mantém o aviso AGPL e o copyright da Purslane).
+    if (isRemoteHubTecnico) return const RemoteHubSobre();
     return futureBuilder(future: () async {
       final license = await bind.mainGetLicense();
       final version = await bind.mainGetVersion();
