@@ -300,14 +300,27 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           VerticalDivider(
               width: 1, color: isRemoteHubTecnico ? kRhLinha : null),
           Expanded(
-            child: Container(
-              color: Theme.of(context).scaffoldBackgroundColor,
-              child: PageView(
-                controller: controller,
-                physics: NeverScrollableScrollPhysics(),
-                children: _children(),
-              ),
-            ),
+            child: isRemoteHubTecnico
+                // RemoteHub: conteúdo no tema claro do RemoteHub (sempre claro).
+                ? Theme(
+                    data: rhTemaConfiguracoes(),
+                    child: Container(
+                      color: kRhFundo,
+                      child: PageView(
+                        controller: controller,
+                        physics: NeverScrollableScrollPhysics(),
+                        children: _children(),
+                      ),
+                    ),
+                  )
+                : Container(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    child: PageView(
+                      controller: controller,
+                      physics: NeverScrollableScrollPhysics(),
+                      children: _children(),
+                    ),
+                  ),
           )
         ],
       ),
@@ -2761,6 +2774,46 @@ Widget _Card(
     {required String title,
     required List<Widget> children,
     List<Widget>? title_suffix}) {
+  if (isRemoteHubTecnico) {
+    // RemoteHub: borda fina, raio 6, sem sombra, título pequeno.
+    return Row(
+      children: [
+        Flexible(
+          child: SizedBox(
+            width: _kCardFixedWidth,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: kRhLinha, width: 1),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                          child: Text(
+                        translate(title),
+                        textAlign: TextAlign.start,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: kRhTexto,
+                        ),
+                      )),
+                      ...?title_suffix
+                    ],
+                  ).marginOnly(left: _kContentHMargin, top: 8, bottom: 6),
+                  ...children.map(
+                      (e) => e.marginOnly(top: 2, right: _kContentHMargin)),
+                ],
+              ).marginOnly(bottom: 8),
+            ),
+          ).marginOnly(left: _kCardLeftMargin, top: 12),
+        ),
+      ],
+    );
+  }
   return Row(
     children: [
       Flexible(

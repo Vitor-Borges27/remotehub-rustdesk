@@ -292,7 +292,89 @@ const Color kRhRoxo = _kRoxo;
 const Color kRhLinha = _kLinha;
 const Color kRhTexto = _kTexto;
 const Color kRhTextoSec = _kTextoSec;
+const Color kRhFundo = _kFundo;
+const Color kRhCampo = _kCampo;
 const List<FontFeature> kRhNumerosTabulares = _kNumerosTabulares;
+
+/// Tema da área de conteúdo das Configurações (só o app do técnico). Sempre
+/// claro, como a tela inicial, mesmo com o app em modo escuro: parte do tema
+/// claro do RustDesk (inclusive as extensões de cor que os widgets leem) e
+/// troca só as cores e os raios para o visual do RemoteHub.
+ThemeData rhTemaConfiguracoes() {
+  final base = MyTheme.lightTheme;
+  final borda = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(4),
+    borderSide: const BorderSide(color: _kLinha),
+  );
+  final bordaFoco = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(4),
+    borderSide: const BorderSide(color: _kRoxo, width: 1.5),
+  );
+  final forma = RoundedRectangleBorder(borderRadius: BorderRadius.circular(4));
+  Color? preencher(Set<MaterialState> estados) =>
+      estados.contains(MaterialState.selected) ? _kRoxo : null;
+  return base.copyWith(
+    scaffoldBackgroundColor: _kFundo,
+    cardColor: Colors.white,
+    dividerColor: _kLinha,
+    dividerTheme:
+        const DividerThemeData(color: _kLinha, space: 1, thickness: 1),
+    colorScheme: base.colorScheme.copyWith(
+      primary: _kRoxo,
+      secondary: _kRoxo,
+      background: _kFundo,
+      surface: Colors.white,
+    ),
+    textTheme: base.textTheme.apply(bodyColor: _kTexto, displayColor: _kTexto),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: MaterialStateProperty.resolveWith(preencher),
+      checkColor: MaterialStateProperty.all(Colors.white),
+      side: const BorderSide(color: _kCampo, width: 1.5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
+    ),
+    radioTheme: RadioThemeData(
+      fillColor: MaterialStateProperty.resolveWith(
+          (estados) => preencher(estados) ?? _kCampo),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: MaterialStateProperty.all(Colors.white),
+      trackColor: MaterialStateProperty.resolveWith(
+          (estados) => preencher(estados) ?? _kCampo),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: Colors.white,
+      isDense: true,
+      border: borda,
+      enabledBorder: borda,
+      disabledBorder: borda,
+      focusedBorder: bordaFoco,
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: _kRoxo,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        shape: forma,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        backgroundColor: Colors.white,
+        foregroundColor: _kTexto,
+        side: const BorderSide(color: _kLinha),
+        elevation: 0,
+        shape: forma,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: _kRoxo,
+        shape: forma,
+      ),
+    ),
+  );
+}
 
 /// `184302557` → `184 302 557`. Sem dígitos (ID ainda não carregado): devolve como veio.
 String remoteHubIdAgrupado(String bruto) {
