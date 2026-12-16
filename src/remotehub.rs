@@ -103,8 +103,52 @@ pub fn init() -> Travas {
     aplicar_travas();
     if TECNICO {
         garantir_id_tecnico();
+        #[cfg(windows)]
+        esquema_portatil();
     }
     Travas
+}
+
+/// App do técnico rodando como .exe solto (sem instalar): o Windows só conhece `remotehub://`
+/// depois da instalação (HKEY_CLASSES_ROOT, `get_after_install`). Sem instalação, registra o
+/// esquema só para o usuário (HKCU\Software\Classes, sem administrador) apontando para ESTE .exe,
+/// a cada abertura (a pasta pode ter mudado). Instalado, a instalação vale e a entrada do usuário
+/// sai (em HKCU ela teria prioridade e apontaria para uma cópia solta). O link continua tendo de
+/// vir assinado pela API para abrir sessão ou vínculo: o registro só diz qual programa o recebe.
+#[cfg(windows)]
+fn esquema_portatil() {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let caminho = format!("Software\\Classes\\{}", ESQUEMA_TECNICO);
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if crate::platform::is_installed() {
+        hkcu.delete_subkey_all(&caminho).ok();
+        return;
+    }
+    let exe = match std::env::current_exe() {
+        Ok(p) => p.to_string_lossy().to_string(),
+        Err(_) => return,
+    };
+    if exe.contains('"') {
+        return;
+    }
+    let comando = format!("\"{}\" \"%1\"", exe);
+    let icone = format!("\"{}\",0", exe);
+    let resultado = (|| -> std::io::Result<()> {
+        let (raiz, _) = hkcu.create_subkey(&caminho)?;
+        raiz.set_value("", &format!("URL:{}", NOME_TECNICO))?;
+        raiz.set_value("URL Protocol", &"")?;
+        let (ic, _) = raiz.create_subkey("DefaultIcon")?;
+        ic.set_value("", &icone)?;
+        let (cmd, _) = raiz.create_subkey("shell\\open\\command")?;
+        let atual: String = cmd.get_value("").unwrap_or_default();
+        if atual != comando {
+            cmd.set_value("", &comando)?;
+        }
+        Ok(())
+    })();
+    if let Err(e) = resultado {
+        log::warn!("remotehub: esquema do app solto nao registrado: {}", e);
+    }
 }
 
 fn aplicar_travas() {

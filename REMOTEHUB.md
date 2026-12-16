@@ -100,7 +100,9 @@ Recusados: `id@servidor`, `/r@servidor`, `key`, `relay`, `request-approval`, par
 outro argumento, e `--connect`/`--play`/… pela linha de comando.
 
 **Instalação**: abrir `RemoteHub.exe` do zip e clicar em Instalar, ou `RemoteHub.exe --silent-install` (administrador).
-Só depois de instalado o Windows conhece o esquema `remotehub://`. Convive com o RustDesk oficial e com a máquina
+Instalado, o esquema `remotehub://` fica em HKEY_CLASSES_ROOT. **Sem instalar** (`.exe` solto do zip), o app registra o
+esquema só para o usuário (HKCU\\Software\\Classes\\remotehub, sem administrador) apontando para o `.exe` aberto, a cada
+abertura; instalado, apaga essa entrada (`esquema_portatil` em `src/remotehub.rs`). O link continua tendo de vir assinado. Convive com o RustDesk oficial e com a máquina
 controlada no mesmo PC.
 
 ### Assinatura dos avisos (resumo)
