@@ -191,13 +191,13 @@ jobs:
           cp remotehub/tecnico/logo.png flutter/assets/logo.png
           RC=flutter/windows/runner/Runner.rc
           sed -i \
-            -e 's|"FileDescription", "RustDesk Remote Desktop"|"FileDescription", "RemoteHub (baseado no RustDesk)"|' \
+            -e 's|"FileDescription", "RustDesk Remote Desktop"|"FileDescription", "RemoteHub"|' \
             -e 's|"InternalName", "rustdesk"|"InternalName", "remotehub"|' \
             -e 's|"OriginalFilename", "rustdesk.exe"|"OriginalFilename", "RemoteHub.exe"|' \
             -e 's|"ProductName", "RustDesk"|"ProductName", "RemoteHub"|' \
             "$RC"
           grep -q '"ProductName", "RemoteHub"' "$RC"
-          grep -q '"FileDescription", "RemoteHub (baseado no RustDesk)"' "$RC"
+          grep -q '"FileDescription", "RemoteHub"' "$RC"
 
       - name: Build rustdesk
         run: |
