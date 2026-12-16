@@ -298,18 +298,23 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
             ),
           ),
           VerticalDivider(
-              width: 1, color: isRemoteHubTecnico ? kRhLinha : null),
+              width: 1,
+              color: isRemoteHubTecnico ? RhCores.of(context).linha : null),
           Expanded(
             child: isRemoteHubTecnico
-                // RemoteHub: conteúdo no tema claro do RemoteHub (sempre claro).
+                // RemoteHub: conteúdo no tema do RemoteHub, claro ou escuro como o app. O Material
+                // refaz o DefaultTextStyle com este tema (sem ele, o texto sem cor própria herdava
+                // a cor do tema de fora e sumia).
                 ? Theme(
-                    data: rhTemaConfiguracoes(),
-                    child: Container(
-                      color: kRhFundo,
-                      child: PageView(
-                        controller: controller,
-                        physics: NeverScrollableScrollPhysics(),
-                        children: _children(),
+                    data: rhTemaConfiguracoes(Theme.of(context).brightness),
+                    child: Builder(
+                      builder: (context) => Material(
+                        color: RhCores.of(context).fundo,
+                        child: PageView(
+                          controller: controller,
+                          physics: NeverScrollableScrollPhysics(),
+                          children: _children(),
+                        ),
                       ),
                     ),
                   )
@@ -2776,16 +2781,18 @@ Widget _Card(
     List<Widget>? title_suffix}) {
   if (isRemoteHubTecnico) {
     // RemoteHub: borda fina, raio 6, sem sombra, título pequeno.
-    return Row(
+    return Builder(builder: (context) {
+      final c = RhCores.of(context);
+      return Row(
       children: [
         Flexible(
           child: SizedBox(
             width: _kCardFixedWidth,
             child: Container(
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: c.superficie,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: kRhLinha, width: 1),
+                border: Border.all(color: c.linha, width: 1),
               ),
               child: Column(
                 children: [
@@ -2795,10 +2802,10 @@ Widget _Card(
                           child: Text(
                         translate(title),
                         textAlign: TextAlign.start,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: kRhTexto,
+                          color: c.texto,
                         ),
                       )),
                       ...?title_suffix
@@ -2812,7 +2819,8 @@ Widget _Card(
           ).marginOnly(left: _kCardLeftMargin, top: 12),
         ),
       ],
-    );
+      );
+    });
   }
   return Row(
     children: [

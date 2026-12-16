@@ -276,74 +276,129 @@ const Color _kTintaSuave = Color(0xFF8E91B0);
 const Color _kRoxo = Color(0xFF4B47D6);
 const Color _kRoxoBorda = Color(0xFF6E6BE3);
 const Color _kCiano = Color(0xFF19C9E6);
-const Color _kFundo = Color(0xFFF6F7FA);
-const Color _kLinha = Color(0xFFE1E3EC);
-const Color _kCampo = Color(0xFF868AA6);
-const Color _kTexto = Color(0xFF141629);
-const Color _kTextoSec = Color(0xFF555A78);
 
 const List<FontFeature> _kNumerosTabulares = [FontFeature.tabularFigures()];
 
-/// Cores e números tabulares para as outras telas do app do técnico (Sobre, Configurações).
+/// Cores da barra lateral (tinta, igual nos dois modos) para as outras telas do app do técnico.
 const Color kRhTinta = _kTinta;
 const Color kRhTintaHover = _kTintaHover;
 const Color kRhTintaTexto = _kTintaTexto;
 const Color kRhRoxo = _kRoxo;
-const Color kRhLinha = _kLinha;
-const Color kRhTexto = _kTexto;
-const Color kRhTextoSec = _kTextoSec;
-const Color kRhFundo = _kFundo;
-const Color kRhCampo = _kCampo;
 const List<FontFeature> kRhNumerosTabulares = _kNumerosTabulares;
 
-/// Tema da área de conteúdo das Configurações (só o app do técnico). Sempre
-/// claro, como a tela inicial, mesmo com o app em modo escuro: parte do tema
-/// claro do RustDesk (inclusive as extensões de cor que os widgets leem) e
+/// Paleta da área de conteúdo (tela inicial, Configurações, Sobre), clara ou escura.
+/// Contraste de texto >= 4,5:1 e de borda de controle >= 3:1 sobre o fundo e o cartão.
+/// Uma fonte só: `RhCores.of(context)`, que segue o brilho efetivo do tema do app
+/// (o mesmo que decide claro/escuro do RustDesk, inclusive "Sistema").
+class RhCores {
+  final Brightness brilho;
+  final Color fundo;
+  final Color superficie;
+  final Color linha;
+  final Color campo;
+  final Color texto;
+  final Color textoSec;
+  final Color destaque;
+  final Color sobreDestaque;
+  final Color erro;
+
+  const RhCores._({
+    required this.brilho,
+    required this.fundo,
+    required this.superficie,
+    required this.linha,
+    required this.campo,
+    required this.texto,
+    required this.textoSec,
+    required this.destaque,
+    required this.sobreDestaque,
+    required this.erro,
+  });
+
+  static const RhCores claro = RhCores._(
+    brilho: Brightness.light,
+    fundo: Color(0xFFF6F7FA),
+    superficie: Color(0xFFFFFFFF),
+    linha: Color(0xFFE1E3EC),
+    campo: Color(0xFF868AA6),
+    texto: Color(0xFF141629),
+    textoSec: Color(0xFF555A78),
+    destaque: Color(0xFF4B47D6),
+    sobreDestaque: Color(0xFFFFFFFF),
+    erro: Color(0xFFB3261E),
+  );
+
+  static const RhCores escuro = RhCores._(
+    brilho: Brightness.dark,
+    fundo: Color(0xFF0F1120),
+    superficie: Color(0xFF181A2E),
+    linha: Color(0xFF2C2F4A),
+    campo: Color(0xFF7A7E9C),
+    texto: Color(0xFFE7E8F2),
+    textoSec: Color(0xFFA9ACC6),
+    destaque: Color(0xFF8B83F5),
+    sobreDestaque: Color(0xFF0F1120),
+    erro: Color(0xFFFF8A80),
+  );
+
+  static RhCores deBrilho(Brightness b) =>
+      b == Brightness.dark ? escuro : claro;
+
+  static RhCores of(BuildContext context) =>
+      deBrilho(Theme.of(context).brightness);
+}
+
+/// Tema da área de conteúdo das Configurações (só o app do técnico). Parte do tema
+/// claro ou escuro do RustDesk (inclusive as extensões de cor que os widgets leem) e
 /// troca só as cores e os raios para o visual do RemoteHub.
-ThemeData rhTemaConfiguracoes() {
-  final base = MyTheme.lightTheme;
+ThemeData rhTemaConfiguracoes(Brightness brilho) {
+  final c = RhCores.deBrilho(brilho);
+  final base =
+      brilho == Brightness.dark ? MyTheme.darkTheme : MyTheme.lightTheme;
   final borda = OutlineInputBorder(
     borderRadius: BorderRadius.circular(4),
-    borderSide: const BorderSide(color: _kLinha),
+    borderSide: BorderSide(color: c.campo),
   );
   final bordaFoco = OutlineInputBorder(
     borderRadius: BorderRadius.circular(4),
-    borderSide: const BorderSide(color: _kRoxo, width: 1.5),
+    borderSide: BorderSide(color: c.destaque, width: 1.5),
   );
   final forma = RoundedRectangleBorder(borderRadius: BorderRadius.circular(4));
   Color? preencher(Set<MaterialState> estados) =>
-      estados.contains(MaterialState.selected) ? _kRoxo : null;
+      estados.contains(MaterialState.selected) ? c.destaque : null;
   return base.copyWith(
-    scaffoldBackgroundColor: _kFundo,
-    cardColor: Colors.white,
-    dividerColor: _kLinha,
-    dividerTheme:
-        const DividerThemeData(color: _kLinha, space: 1, thickness: 1),
+    scaffoldBackgroundColor: c.fundo,
+    cardColor: c.superficie,
+    canvasColor: c.superficie,
+    dividerColor: c.linha,
+    dividerTheme: DividerThemeData(color: c.linha, space: 1, thickness: 1),
     colorScheme: base.colorScheme.copyWith(
-      primary: _kRoxo,
-      secondary: _kRoxo,
-      background: _kFundo,
-      surface: Colors.white,
+      primary: c.destaque,
+      onPrimary: c.sobreDestaque,
+      secondary: c.destaque,
+      background: c.fundo,
+      surface: c.superficie,
     ),
-    textTheme: base.textTheme.apply(bodyColor: _kTexto, displayColor: _kTexto),
+    textTheme: base.textTheme.apply(bodyColor: c.texto, displayColor: c.texto),
     checkboxTheme: CheckboxThemeData(
       fillColor: MaterialStateProperty.resolveWith(preencher),
-      checkColor: MaterialStateProperty.all(Colors.white),
-      side: const BorderSide(color: _kCampo, width: 1.5),
+      checkColor: MaterialStateProperty.all(c.sobreDestaque),
+      side: BorderSide(color: c.campo, width: 1.5),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
     ),
     radioTheme: RadioThemeData(
       fillColor: MaterialStateProperty.resolveWith(
-          (estados) => preencher(estados) ?? _kCampo),
+          (estados) => preencher(estados) ?? c.campo),
     ),
     switchTheme: SwitchThemeData(
-      thumbColor: MaterialStateProperty.all(Colors.white),
+      thumbColor: MaterialStateProperty.all(
+          brilho == Brightness.dark ? c.texto : Colors.white),
       trackColor: MaterialStateProperty.resolveWith(
-          (estados) => preencher(estados) ?? _kCampo),
+          (estados) => preencher(estados) ?? c.campo),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: Colors.white,
+      fillColor: c.superficie,
       isDense: true,
       border: borda,
       enabledBorder: borda,
@@ -352,24 +407,24 @@ ThemeData rhTemaConfiguracoes() {
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: _kRoxo,
-        foregroundColor: Colors.white,
+        backgroundColor: c.destaque,
+        foregroundColor: c.sobreDestaque,
         elevation: 0,
         shape: forma,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        backgroundColor: Colors.white,
-        foregroundColor: _kTexto,
-        side: const BorderSide(color: _kLinha),
+        backgroundColor: c.superficie,
+        foregroundColor: c.texto,
+        side: BorderSide(color: c.campo),
         elevation: 0,
         shape: forma,
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: _kRoxo,
+        foregroundColor: c.destaque,
         shape: forma,
       ),
     ),
@@ -419,6 +474,8 @@ class RemoteHubTelaInicial extends StatefulWidget {
 }
 
 class _RemoteHubTelaInicialState extends State<RemoteHubTelaInicial> {
+  RhCores get _c => RhCores.of(context);
+
   final TextEditingController _codigo = TextEditingController();
   late final Future<String> _versao;
   String? _erro;
@@ -480,7 +537,7 @@ class _RemoteHubTelaInicialState extends State<RemoteHubTelaInicial> {
         _lateral(),
         Expanded(
           child: Container(
-            color: _kFundo,
+            color: _c.fundo,
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(26, 22, 26, 22),
               child: _principal(),
@@ -666,9 +723,9 @@ class _RemoteHubTelaInicialState extends State<RemoteHubTelaInicial> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Início',
+        Text('Início',
             style: TextStyle(
-                color: _kTexto, fontSize: 18, fontWeight: FontWeight.w600)),
+                color: _c.texto, fontSize: 18, fontWeight: FontWeight.w600)),
         const SizedBox(height: 16),
         _tituloSecao('Este computador'),
         _bloco(child: _blocoId()),
@@ -683,16 +740,16 @@ class _RemoteHubTelaInicialState extends State<RemoteHubTelaInicial> {
   Widget _tituloSecao(String texto) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
         child: Text(texto,
-            style: const TextStyle(
-                color: _kTexto, fontSize: 13, fontWeight: FontWeight.w600)),
+            style: TextStyle(
+                color: _c.texto, fontSize: 13, fontWeight: FontWeight.w600)),
       );
 
   Widget _bloco({required Widget child}) => Container(
         width: double.infinity,
         margin: const EdgeInsets.only(bottom: 18),
         decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border.all(color: _kLinha),
+            color: _c.superficie,
+            border: Border.all(color: _c.linha),
             borderRadius: BorderRadius.circular(6)),
         child: child,
       );
@@ -710,8 +767,8 @@ class _RemoteHubTelaInicialState extends State<RemoteHubTelaInicial> {
               Flexible(
                 child: Text(remoteHubIdAgrupado(bruto),
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: _kTexto,
+                    style: TextStyle(
+                        color: _c.texto,
                         fontSize: 26,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 0.4,
@@ -730,8 +787,8 @@ class _RemoteHubTelaInicialState extends State<RemoteHubTelaInicial> {
                   icon: const Icon(Icons.copy_outlined, size: 15),
                   label: const Text('Copiar ID', style: TextStyle(fontSize: 13)),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: _kTexto,
-                    side: const BorderSide(color: _kCampo),
+                    foregroundColor: _c.texto,
+                    side: BorderSide(color: _c.campo),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(5)),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -756,9 +813,9 @@ class _RemoteHubTelaInicialState extends State<RemoteHubTelaInicial> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Código de vínculo',
+                Text('Código de vínculo',
                     style: TextStyle(
-                        color: _kTexto,
+                        color: _c.texto,
                         fontSize: 12,
                         fontWeight: FontWeight.w600)),
                 const SizedBox(height: 6),
@@ -773,28 +830,28 @@ class _RemoteHubTelaInicialState extends State<RemoteHubTelaInicial> {
                         inputFormatters: [_FormatadorCodigo()],
                         textCapitalization: TextCapitalization.characters,
                         onSubmitted: (_) => _vincular(),
-                        style: const TextStyle(
-                            color: _kTexto,
+                        style: TextStyle(
+                            color: _c.texto,
                             fontSize: 15,
                             letterSpacing: 2,
                             fontFeatures: _kNumerosTabulares),
                         decoration: InputDecoration(
                           hintText: 'XXXX-XXXX',
-                          hintStyle: const TextStyle(
-                              color: _kCampo, fontSize: 15, letterSpacing: 2),
+                          hintStyle: TextStyle(
+                              color: _c.campo, fontSize: 15, letterSpacing: 2),
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 10),
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(5),
-                              borderSide: const BorderSide(color: _kCampo)),
+                              borderSide: BorderSide(color: _c.campo)),
                           enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(5),
-                              borderSide: const BorderSide(color: _kCampo)),
+                              borderSide: BorderSide(color: _c.campo)),
                           focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(5),
                               borderSide:
-                                  const BorderSide(color: _kRoxo, width: 2)),
+                                  BorderSide(color: _c.destaque, width: 2)),
                         ),
                       ),
                     ),
@@ -804,8 +861,8 @@ class _RemoteHubTelaInicialState extends State<RemoteHubTelaInicial> {
                       child: ElevatedButton(
                         onPressed: _vinculando ? null : _vincular,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: _kRoxo,
-                          foregroundColor: Colors.white,
+                          backgroundColor: _c.destaque,
+                          foregroundColor: _c.sobreDestaque,
                           elevation: 0,
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(5)),
@@ -827,12 +884,12 @@ class _RemoteHubTelaInicialState extends State<RemoteHubTelaInicial> {
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(_erro!,
-                        style: const TextStyle(
-                            color: Color(0xFFB3261E), fontSize: 12)),
+                        style: TextStyle(
+                            color: _c.erro, fontSize: 12)),
                   ),
                 const SizedBox(height: 8),
-                const Text('Gere em Meus aparelhos, no painel. Vale por 5 minutos.',
-                    style: TextStyle(color: _kTextoSec, fontSize: 12)),
+                Text('Gere em Meus aparelhos, no painel. Vale por 5 minutos.',
+                    style: TextStyle(color: _c.textoSec, fontSize: 12)),
               ],
             ),
           ),
@@ -851,13 +908,13 @@ class _RemoteHubTelaInicialState extends State<RemoteHubTelaInicial> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: Row(children: [
-              const SizedBox(
+              SizedBox(
                   width: 116,
                   child: Text('Conta',
-                      style: TextStyle(color: _kTextoSec, fontSize: 13))),
+                      style: TextStyle(color: _c.textoSec, fontSize: 13))),
               Expanded(
                 child: Text(nome,
-                    style: const TextStyle(color: _kTexto, fontSize: 13)),
+                    style: TextStyle(color: _c.texto, fontSize: 13)),
               ),
             ]),
           ),
@@ -865,7 +922,7 @@ class _RemoteHubTelaInicialState extends State<RemoteHubTelaInicial> {
         // "Vinculado em" não aparece: o app não guarda essa data.
         TextButton(
           onPressed: logOutConfirmDialog,
-          style: TextButton.styleFrom(foregroundColor: _kTextoSec),
+          style: TextButton.styleFrom(foregroundColor: _c.textoSec),
           child: const Text('Desvincular', style: TextStyle(fontSize: 13)),
         ),
       ],

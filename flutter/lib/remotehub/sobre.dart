@@ -39,6 +39,7 @@ class RemoteHubSobre extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = RhCores.of(context);
     return futureBuilder(future: _carregar(), hasData: (data) {
       final dados = data as Map<String, String>;
       final painel = dados['painel'] ?? '';
@@ -55,33 +56,33 @@ class RemoteHubSobre extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _cartao('RemoteHub', [
-                  _linha('Versão', dados['version'] ?? ''),
-                  _linha('Data da compilação', dados['buildDate'] ?? ''),
-                  _linha('ID', remoteHubIdAgrupado(dados['myId'] ?? '')),
+                _cartao(c, 'RemoteHub', [
+                  _linha(c, 'Versão', dados['version'] ?? ''),
+                  _linha(c, 'Data da compilação', dados['buildDate'] ?? ''),
+                  _linha(c, 'ID', remoteHubIdAgrupado(dados['myId'] ?? '')),
                 ]),
                 if (painel.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  _cartao('Links', [
-                    _link('Abrir o painel', painel),
-                    _link('Termos de uso', '$painel/termos'),
-                    _link('Privacidade', '$painel/privacidade'),
+                  _cartao(c, 'Links', [
+                    _link(c, 'Abrir o painel', painel),
+                    _link(c, 'Termos de uso', '$painel/termos'),
+                    _link(c, 'Privacidade', '$painel/privacidade'),
                   ]),
                 ],
                 const SizedBox(height: 12),
-                _cartao('Licença', [
+                _cartao(c, 'Licença', [
                   SelectionArea(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(kRemoteHubAvisoLicenca, style: _estiloPequeno),
+                        Text(kRemoteHubAvisoLicenca, style: _estiloPequeno(c)),
                         const SizedBox(height: 6),
                         Text(
                             'Baseado no RustDesk · Copyright © $ano Purslane Tech Pte. Ltd.',
-                            style: _estiloPequeno),
+                            style: _estiloPequeno(c)),
                         if (license.isNotEmpty) ...[
                           const SizedBox(height: 6),
-                          Text(license, style: _estiloPequeno),
+                          Text(license, style: _estiloPequeno(c)),
                         ],
                       ],
                     ),
@@ -95,24 +96,24 @@ class RemoteHubSobre extends StatelessWidget {
     });
   }
 
-  static const TextStyle _estiloPequeno =
-      TextStyle(color: kRhTextoSec, fontSize: 12, height: 1.4);
+  static TextStyle _estiloPequeno(RhCores c) =>
+      TextStyle(color: c.textoSec, fontSize: 12, height: 1.4);
 
-  Widget _cartao(String titulo, List<Widget> filhos) {
+  Widget _cartao(RhCores c, String titulo, List<Widget> filhos) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: kRhLinha),
+        color: c.superficie,
+        border: Border.all(color: c.linha),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(titulo,
-              style: const TextStyle(
-                  color: kRhTexto, fontSize: 14, fontWeight: FontWeight.w600)),
+              style: TextStyle(
+                  color: c.texto, fontSize: 14, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           ...filhos,
         ],
@@ -120,7 +121,7 @@ class RemoteHubSobre extends StatelessWidget {
     );
   }
 
-  Widget _linha(String rotulo, String valor) {
+  Widget _linha(RhCores c, String rotulo, String valor) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
@@ -129,13 +130,13 @@ class RemoteHubSobre extends StatelessWidget {
           SizedBox(
             width: 150,
             child: Text(rotulo,
-                style: const TextStyle(color: kRhTextoSec, fontSize: 13)),
+                style: TextStyle(color: c.textoSec, fontSize: 13)),
           ),
           Expanded(
             child: SelectionArea(
               child: Text(valor,
-                  style: const TextStyle(
-                      color: kRhTexto,
+                  style: TextStyle(
+                      color: c.texto,
                       fontSize: 13,
                       fontFeatures: kRhNumerosTabulares)),
             ),
@@ -145,7 +146,7 @@ class RemoteHubSobre extends StatelessWidget {
     );
   }
 
-  Widget _link(String texto, String url) {
+  Widget _link(RhCores c, String texto, String url) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: InkWell(
@@ -154,8 +155,8 @@ class RemoteHubSobre extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Text(texto,
-              style: const TextStyle(
-                  color: kRhRoxo,
+              style: TextStyle(
+                  color: c.destaque,
                   fontSize: 13,
                   decoration: TextDecoration.underline)),
         ),
